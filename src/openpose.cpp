@@ -1,5 +1,6 @@
 #include "brovisionml/openpose.h"
 
+#include "brotensor/detail/cpu/thread_pool.h"
 #include "brotensor/ops.h"
 #include "brotensor/runtime.h"
 #include "brotensor/safetensors.h"
@@ -112,31 +113,37 @@ std::vector<float> gaussian_blur(const std::vector<float>& src, int H, int W,
         return p;
     };
 
+    // Each output sums its taps i = -radius .. radius in order, in double, so
+    // the result is the same as the per-tap reflect loop; the reflection is
+    // resolved once (a padded row, a row table) so the inner loops vectorize.
+    const int taps = 2 * radius + 1;
+    std::vector<double> kd(kern.begin(), kern.end());
     std::vector<float> tmp(static_cast<std::size_t>(H) * W);
-    // Horizontal pass.
+    // Horizontal pass over a reflect-padded copy of each row.
+    std::vector<float> row(static_cast<std::size_t>(W) + 2 * radius);
     for (int y = 0; y < H; ++y) {
+        const float* s = src.data() + static_cast<std::size_t>(y) * W;
+        for (int x = -radius; x < W + radius; ++x) row[x + radius] = s[reflect(x, W)];
+        float* t = tmp.data() + static_cast<std::size_t>(y) * W;
         for (int x = 0; x < W; ++x) {
+            const float* r = row.data() + x;
             double acc = 0.0;
-            for (int i = -radius; i <= radius; ++i) {
-                const int xx = reflect(x + i, W);
-                acc += static_cast<double>(kern[i + radius]) *
-                       src[static_cast<std::size_t>(y) * W + xx];
-            }
-            tmp[static_cast<std::size_t>(y) * W + x] = static_cast<float>(acc);
+            for (int i = 0; i < taps; ++i) acc += kd[i] * r[i];
+            t[x] = static_cast<float>(acc);
         }
     }
-    // Vertical pass.
+    // Vertical pass: whole rows accumulate tap by tap.
     std::vector<float> out(static_cast<std::size_t>(H) * W);
+    std::vector<double> acc(static_cast<std::size_t>(W));
     for (int y = 0; y < H; ++y) {
-        for (int x = 0; x < W; ++x) {
-            double acc = 0.0;
-            for (int i = -radius; i <= radius; ++i) {
-                const int yy = reflect(y + i, H);
-                acc += static_cast<double>(kern[i + radius]) *
-                       tmp[static_cast<std::size_t>(yy) * W + x];
-            }
-            out[static_cast<std::size_t>(y) * W + x] = static_cast<float>(acc);
+        std::fill(acc.begin(), acc.end(), 0.0);
+        for (int i = 0; i < taps; ++i) {
+            const float* t = tmp.data() + static_cast<std::size_t>(reflect(y + i - radius, H)) * W;
+            const double k = kd[i];
+            for (int x = 0; x < W; ++x) acc[x] += k * t[x];
         }
+        float* o = out.data() + static_cast<std::size_t>(y) * W;
+        for (int x = 0; x < W; ++x) o[x] = static_cast<float>(acc[x]);
     }
     return out;
 }
@@ -433,9 +440,15 @@ PoseResult OpenposeDetector::detect(const uint8_t* rgb, int w, int h,
     std::vector<std::vector<Peak>> all_peaks(18);
     std::vector<Peak> candidate;   // global candidate array (id == index)
     int peak_counter = 0;
+    // The 18 blurs are independent; the scan below stays in part order (ids).
+    std::vector<std::vector<float>> maps_ori(18), blurred(18);
+    brotensor::detail::cpu::parallel_for(18, [&](std::size_t part) {
+        maps_ori[part] = hm_ch(static_cast<int>(part));
+        blurred[part] = gaussian_blur(maps_ori[part], H, W, 3.0f);
+    });
     for (int part = 0; part < 18; ++part) {
-        const std::vector<float> map_ori = hm_ch(part);
-        const std::vector<float> one = gaussian_blur(map_ori, H, W, 3.0f);
+        const std::vector<float>& map_ori = maps_ori[static_cast<std::size_t>(part)];
+        const std::vector<float>& one = blurred[static_cast<std::size_t>(part)];
         std::vector<Peak>& peaks = all_peaks[part];
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) {
