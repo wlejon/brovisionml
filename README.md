@@ -147,8 +147,8 @@ inference libraries — [`brolm`](https://github.com/wlejon/brolm) (text),
 [`brodiffusion`](https://github.com/wlejon/brodiffusion) (image generation)
 — but stands alone: its own build, tests, and tools, with no dependency on
 any of them (brodiffusion builds on brovisionml: its image-to-3D pipeline
-uses the DINOv3 backbone and BiRefNet). [bro](https://github.com/wlejon/bro) links it under
-`BRO_WITH_VISION` and exposes it to apps as `bro.vision` through the
+uses the DINOv3 backbone and BiRefNet). [bro](https://github.com/wlejon/bro) links it
+and exposes it to apps as `bro.vision` through the
 JavaScript binding in `src/api/` (`brovisionml_api`). How it relates to the rest of the stack (and why the
 vision-language encoders live in brolm instead) is covered in
 [docs/architecture.md](docs/architecture.md#ecosystem).
