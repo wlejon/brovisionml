@@ -30,6 +30,8 @@ bool run_mem_safety(
     const brass::verify::GpuProverOptions& opts,
     bool require_exact_safe) {
     brass::verify::GpuMemorySafetyResult mem = brass::verify::verify_spirv_memory_safety(mod, opts);
+    brass::verify::BarrierUniformityResult bar = brass::verify::verify_spirv_barrier_uniformity(mod, opts);
+    const bool bar_ok = bar.is_uniform();
     const bool bounded_ok =
         !require_exact_safe &&
         mem.status == brass::verify::EquivStatus::Unknown &&
@@ -40,14 +42,15 @@ bool run_mem_safety(
         mem.violations.empty() &&
         (mem.is_safe() || bounded_ok) &&
         mem.global_accesses_proven > 0;
-    std::printf("    %-28s status=%d global=%u align=%u shared=%u diag=\"%s\"\n",
+    std::printf("    %-28s status=%d global=%u align=%u shared=%u bar_ok=%d diag=\"%s\"\n",
                 label.c_str(),
                 static_cast<int>(mem.status),
                 mem.global_accesses_proven,
                 mem.alignments_proven,
                 mem.shared_accesses_proven,
+                bar_ok ? 1 : 0,
                 mem.diagnostic.c_str());
-    return ok;
+    return ok && bar_ok;
 }
 
 } // namespace
