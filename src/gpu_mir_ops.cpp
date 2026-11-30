@@ -640,10 +640,8 @@ const CompiledKernel& get_kernel(KernelId id, BackendKind bk) {
 
     bool loaded = false;
     std::vector<std::uint8_t> blob;
-    if (bk == BackendKind::Vulkan &&
-        bt::interop::load_cached_blob("brovisionml_spv", sig.c_str(), blob) &&
-        brass::target::deserialize_spirv_kernel(blob, ck.spv)) {
-        loaded = !ck.spv.words.empty();
+    if (bk == BackendKind::Vulkan) {
+        loaded = detail::load_verified_vision_spv(static_cast<std::uint32_t>(id), sig, ck.spv);
     } else if (bk == BackendKind::Cuda &&
                bt::interop::load_cached_blob("brovisionml_ptx", (sig + ":sm_70").c_str(), blob)) {
         const auto* p = reinterpret_cast<const char*>(blob.data());
@@ -662,10 +660,7 @@ const CompiledKernel& get_kernel(KernelId id, BackendKind bk) {
     if (!loaded) {
         Module mod("brovisionml_mir");
         Function* fn = build_kernel(mod, id);
-        brass::GpuOptOptions gopt;
-        gopt.opt_level = 1;
-        gopt.enable_fma = true;
-        brass::optimize_gpu_function(*fn, mod, gopt);
+        detail::optimize_vision_mir_with_contract(*fn, mod, static_cast<std::uint32_t>(id));
 
         if (bk == BackendKind::Vulkan) {
             brass::target::SpirvOptions opts;
@@ -673,8 +668,7 @@ const CompiledKernel& get_kernel(KernelId id, BackendKind bk) {
             opts.local_size_x = lx; opts.local_size_y = ly; opts.local_size_z = 1;
             opts.local_size_spec_constants = false;
             ck.spv = brass::target::SpirvTarget::compile(*fn, opts);
-            const auto enc = brass::target::serialize_spirv_kernel(ck.spv);
-            (void)bt::interop::store_cached_blob("brovisionml_spv", sig.c_str(), enc.data(), enc.size());
+            detail::store_verified_vision_spv(static_cast<std::uint32_t>(id), sig, ck.spv);
         } else if (bk == BackendKind::Cuda) {
             brass::target::PtxOptions opts;
             opts.sm_arch = "sm_70"; opts.ptx_version_major = 7; opts.ptx_version_minor = 0;
