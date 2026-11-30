@@ -8,6 +8,7 @@
 // stream via brotensor::interop.
 
 #include "gpu_mir_ops.h"
+#include "gpu_mir_contracts.h"
 
 #include <brass/codegen/kernel_jit.hpp>
 #include <brass/mir/gpu_opt.hpp>
@@ -25,6 +26,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -709,6 +711,7 @@ struct ArgSlot {
     bool is_ptr = false;
     std::array<std::uint8_t, 8> bytes{};
     std::uint32_t size = 0;
+    std::uint64_t contract_val = 0;
 
     static ArgSlot ptr(const bt::Tensor& t) {
         ArgSlot s;
@@ -716,6 +719,9 @@ struct ArgSlot {
         s.size = 8;
         const std::uint64_t addr = bt::interop::view(t).device_address;
         std::memcpy(s.bytes.data(), &addr, 8);
+        const std::uint64_t eb = (t.dtype == bt::Dtype::FP16 || t.dtype == bt::Dtype::BF16) ? 2u
+                               : ((t.dtype == bt::Dtype::INT8) ? 1u : 4u);
+        s.contract_val = static_cast<std::uint64_t>(std::max(0, t.size())) * eb;
         return s;
     }
     template <typename T>
@@ -725,6 +731,9 @@ struct ArgSlot {
         s.is_ptr = false;
         s.size = static_cast<std::uint32_t>(sizeof(T));
         std::memcpy(s.bytes.data(), &v, sizeof(T));
+        if constexpr (std::is_integral_v<T>) {
+            s.contract_val = (v < 0) ? 0ULL : static_cast<std::uint64_t>(v);
+        }
         return s;
     }
 };
@@ -733,8 +742,23 @@ void dispatch_mir(bt::Device dev, KernelId id,
                   std::uint32_t gx, std::uint32_t gy, std::uint32_t gz,
                   const ArgSlot* args, std::size_t nargs) {
     const BackendKind bk = backend_of(dev);
-    const CompiledKernel& ck = get_kernel(id, bk);
+    const auto& contract = (id == KernelId::DptPreprocess)
+        ? detail::dpt_preprocess_contract(nargs > 4 && args[4].contract_val == 1)
+        : ((id == KernelId::DsineRayReluF32 || id == KernelId::DsineRayReluF64)
+            ? detail::dsine_ray_relu_contract() : detail::dsine_angmf_contract());
+    std::array<brass::verify::GpuDispatchArg, 16> cargs{};
+    for (std::size_t i = 0; i < nargs; ++i) {
+        std::uint64_t addr = 0;
+        if (args[i].is_ptr && bk != BackendKind::Metal) std::memcpy(&addr, args[i].bytes.data(), 8);
+        cargs[i] = args[i].is_ptr ? brass::verify::GpuDispatchArg::buffer(args[i].contract_val, addr)
+                                  : brass::verify::GpuDispatchArg::scalar(args[i].contract_val);
+    }
     std::string err;
+    if (!brass::verify::validate_gpu_dispatch_contract(
+            contract, std::span<const brass::verify::GpuDispatchArg>(cargs.data(), nargs), &err)) {
+        fail("dispatch contract violation: " + err);
+    }
+    const CompiledKernel& ck = get_kernel(id, bk);
 
     if (bk == BackendKind::Vulkan) {
         std::vector<std::uint8_t> push(ck.spv.push_constant_bytes, 0);

@@ -1,6 +1,7 @@
 // Static SPIR-V verification & memory-safety audit of brovisionml Brass MIR GPU kernels.
 
 #include "gpu_mir_ops.h"
+#include "gpu_mir_contracts.h"
 
 #include <brass/target/spirv/spirv_binary_reader.hpp>
 #include <brass/target/spirv/spirv_ir.hpp>
@@ -90,57 +91,24 @@ int main() {
         CHECK(rep.div_sqrt_ok);
 
         if (name == "dsine_ray_relu" || name == "dsine_ray_relu_f64") {
-            brass::verify::GpuProverOptions opts;
+            brass::verify::GpuProverOptions opts =
+                brovisionml::detail::dsine_ray_relu_contract().to_prover_options(2, 4000);
             opts.local_size_x = std::max(1u, rep.local_size[0]);
-            opts.loop_unroll_bound = 2;
-            opts.max_sat_conflicts = 4000;
-            opts.buffers = {
-                {0, 0, 2, 4, 16, -1, -1, 3},
-                {1, 0, 2, 4, 16, -1, -1, 3},
-            };
-            opts.param_constraints = {{2, UINT32_MAX, 1, 0}};
-            CHECK(run_mem_safety(mod, name, opts, false));
+            CHECK(run_mem_safety(mod, name, opts, true));
         } else if (name == "dsine_angmf" || name == "dsine_angmf_f64") {
-            brass::verify::GpuProverOptions opts;
+            brass::verify::GpuProverOptions opts =
+                brovisionml::detail::dsine_angmf_contract().to_prover_options(2, 4000);
             opts.local_size_x = std::max(1u, rep.local_size[0]);
-            opts.loop_unroll_bound = 2;
-            opts.max_sat_conflicts = 4000;
-            opts.buffers = {
-                {0, 0, 10, 4, 16, 11, -1, 3},
-                {1, 0, 10, 4, 16, 11, -1, 25},
-                {2, 0, 10, 4, 16, 11, -1, 50},
-                {3, 0, 10, 4, 16, 11, -1, 25},
-                {4, 0, 10, 4, 16, 11, -1, 3},
-                {5, 0, 10, 4, 16, 11, -1, 3},
-            };
-            opts.param_constraints = {
-                {10, UINT32_MAX, 1, 0},
-                {11, UINT32_MAX, 1, 0},
-            };
-            CHECK(run_mem_safety(mod, name, opts, false));
+            CHECK(run_mem_safety(mod, name, opts, true));
         } else if (name == "dpt_preprocess") {
-            brass::verify::GpuProverOptions base_opts;
-            base_opts.local_size_x = std::max(1u, rep.local_size[0]);
-            base_opts.local_size_y = std::max(1u, rep.local_size[1]);
-            base_opts.loop_unroll_bound = 4;
-            base_opts.max_sat_conflicts = 4000;
-            base_opts.buffers = {
-                {0, 0, 2, 1, 1, 3, 4, 1},
-                {1, 0, 5, 4, 16, 6, -1, 3},
-            };
-            base_opts.param_constraints = {
-                {2, UINT32_MAX, 1, 0},
-                {3, UINT32_MAX, 1, 0},
-                {5, UINT32_MAX, 1, 0},
-                {6, UINT32_MAX, 1, 0},
-            };
-
-            auto opts_c1 = base_opts;
-            opts_c1.param_constraints.push_back({4, UINT32_MAX, 1, 1});
+            auto opts_c1 = brovisionml::detail::dpt_preprocess_contract(true).to_prover_options(4, 4000);
+            opts_c1.local_size_x = std::max(1u, rep.local_size[0]);
+            opts_c1.local_size_y = std::max(1u, rep.local_size[1]);
             CHECK(run_mem_safety(mod, name + "[c=1]", opts_c1, true));
 
-            auto opts_c34 = base_opts;
-            opts_c34.param_constraints.push_back({4, UINT32_MAX, 3, 4});
+            auto opts_c34 = brovisionml::detail::dpt_preprocess_contract(false).to_prover_options(4, 4000);
+            opts_c34.local_size_x = std::max(1u, rep.local_size[0]);
+            opts_c34.local_size_y = std::max(1u, rep.local_size[1]);
             CHECK(run_mem_safety(mod, name + "[c=3..4]", opts_c34, true));
         } else {
             CHECK(false && "Unexpected brovisionml Vulkan shader");

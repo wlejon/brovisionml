@@ -133,6 +133,7 @@ target_sources(brovisionml PRIVATE
 # OWLv2 open-vocabulary detector (its CLIP towers, tokenizer and preprocessing
 # are local: brovisionml carries no brolm dependency).
 target_sources(brovisionml PRIVATE
+    src/gpu_mir_contracts.cpp
     src/gpu_mir_ops.cpp
     src/owlv2_tokenizer.cpp
     src/owlv2_preprocess.cpp
