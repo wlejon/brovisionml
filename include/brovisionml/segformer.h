@@ -42,6 +42,7 @@
 // device; detect() preprocesses on the host, uploads the pixels, runs the net
 // on-device, copies the logits back, and argmaxes on the host.
 
+#include "brovisionml/image_input.h"
 #include "brotensor/tensor.h"
 
 #include <cstdint>
@@ -107,11 +108,13 @@ public:
 
     // Full pipeline → per-pixel class ids upsampled back to the original size.
     SegMap detect(const uint8_t* rgb, int w, int h, int channels) const;
+    SegMap detect(const ImageInput& img) const;
 
     // Colorize a class map to HxWx3 interleaved RGB via the ADE20K palette.
     static std::vector<uint8_t> colorize(const SegMap& m);
 
 private:
+    SegMap detect_from_device_pixels_(const brotensor::Tensor& px, int w, int h) const;
     // Encoder + decode head on a pre-normalized pixel tensor; returns the
     // logits NCHW (num_labels, grid_h, grid_w) ON THE COMPUTE DEVICE so
     // detect() can upsample + argmax there without a logits download.

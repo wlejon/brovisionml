@@ -1,4 +1,5 @@
 #include "brovisionml/sam.h"
+#include "gpu_image_preprocess.h"
 
 #include "brotensor/ops.h"
 
@@ -80,6 +81,19 @@ void Sam::set_image(const uint8_t* pixels, int w, int h, int channels) {
     Tensor px = (device_ == brotensor::Device::CPU) ? pp.pixels
                                                      : pp.pixels.to(device_);
     image_embedding_ = enc_.encode(px);   // (1, D*grid*grid) on device_
+    detail::profile_mark(device_, "encode");
+    has_image_ = true;
+}
+
+void Sam::set_image(const ImageInput& img) {
+    if (!img.is_tensor()) {
+        set_image(img.host_pixels, img.width, img.height, img.channels);
+        return;
+    }
+    detail::profile_mark(device_, nullptr);
+    Tensor px = gpu_preproc::preprocess_sam(img, device_, cfg_.encoder.img_size, transform_);
+    detail::profile_mark(device_, "preprocess");
+    image_embedding_ = enc_.encode(px);
     detail::profile_mark(device_, "encode");
     has_image_ = true;
 }

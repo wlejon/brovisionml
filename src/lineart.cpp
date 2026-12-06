@@ -1,4 +1,5 @@
 #include "brovisionml/lineart.h"
+#include "gpu_image_preprocess.h"
 
 #include "brotensor/ops.h"
 #include "brotensor/runtime.h"
@@ -362,6 +363,20 @@ LineMap LineartDetector::detect(const uint8_t* rgb, int w, int h,
         return run(pp).line;
     });
     return out;
+}
+
+LineMap LineartDetector::detect(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return detect(img.host_pixels, img.width, img.height, img.channels);
+    }
+    std::vector<tiling::TileRect> tiles = tiling::plan_tiles(img.width, img.height, cfg_.tile);
+    if (tiles.empty()) {
+        PreprocessedImage pp = gpu_preproc::preprocess_lineart(img, device(), cfg_.detect_resolution);
+        return run(pp);
+    }
+    std::vector<uint8_t> rgba;
+    extract_rgba8_host(img, rgba);
+    return detect(rgba.data(), img.width, img.height, 4);
 }
 
 }  // namespace brovisionml::lineart

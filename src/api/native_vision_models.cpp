@@ -50,17 +50,17 @@ static Value runDepthEstimator(DepthEstimatorWrapper* w, std::span<const Value> 
 
     const bool invert = args.size() > 1 && optBool(args[1], "invert", false);
 
-    std::vector<uint8_t> rgba;
-    int width = 0, height = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, width, height, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("DepthEstimator.estimate: ") + err);
     }
 
+    int width = input.width, height = input.height;
     std::vector<float> depth;
     try {
         brotensor::DeviceScope scope(w->device);
-        auto dm = w->estimator->estimate(rgba.data(), width, height, 4);
+        auto dm = w->estimator->estimate(input);
         depth = std::move(dm.depth);
         width = dm.width;
         height = dm.height;
@@ -145,20 +145,19 @@ static Value runNormalEstimator(NormalEstimatorWrapper* w, std::span<const Value
         }
     }
 
-    std::vector<uint8_t> rgba;
-    int width = 0, height = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, width, height, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("NormalEstimator.estimate: ") + err);
     }
 
+    int width = input.width, height = input.height;
     std::vector<float> normals;
     try {
         brotensor::DeviceScope scope(w->device);
         auto nm = hasIntrinsics
-                      ? w->estimator->estimate(rgba.data(), width, height, 4,
-                                               fx, fy, cx, cy)
-                      : w->estimator->estimate(rgba.data(), width, height, 4);
+                      ? w->estimator->estimate(input, fx, fy, cx, cy)
+                      : w->estimator->estimate(input);
         normals = std::move(nm.normals);
         width = nm.width;
         height = nm.height;

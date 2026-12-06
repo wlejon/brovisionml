@@ -60,7 +60,7 @@ int main() {
     const auto shaders = brovisionml::detail::compile_mir_spirv_for_audit();
     const std::size_t n = shaders.size();
     std::printf("Auditing %zu brovisionml Brass MIR SPIR-V kernels...\n", n);
-    CHECK(n == 5);
+    CHECK(n == 7);
 
     for (std::size_t i = 0; i < n; ++i) {
         const auto& info = shaders[i];
@@ -110,6 +110,16 @@ int main() {
             opts_c34.local_size_x = std::max(1u, rep.local_size[0]);
             opts_c34.local_size_y = std::max(1u, rep.local_size[1]);
             CHECK(run_mem_safety(mod, name + "[c=3..4]", opts_c34, true));
+        } else if (name == "planar_bicubic_norm") {
+            auto opts = brovisionml::detail::planar_bicubic_norm_contract().to_prover_options(4, 4000);
+            opts.local_size_x = std::max(1u, rep.local_size[0]);
+            opts.local_size_y = std::max(1u, rep.local_size[1]);
+            CHECK(run_mem_safety(mod, name, opts, true));
+        } else if (name == "planar_area_downscale") {
+            auto opts = brovisionml::detail::planar_area_downscale_contract().to_prover_options(4, 4000);
+            opts.local_size_x = std::max(1u, rep.local_size[0]);
+            opts.local_size_y = std::max(1u, rep.local_size[1]);
+            CHECK(run_mem_safety(mod, name, opts, false));
         } else {
             CHECK(false && "Unexpected brovisionml Vulkan shader");
         }

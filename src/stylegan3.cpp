@@ -1,4 +1,5 @@
 #include "brovisionml/stylegan3.h"
+#include "gpu_image_preprocess.h"
 
 #include "brotensor/ops.h"
 #include "brotensor/safetensors.h"
@@ -73,6 +74,37 @@ Generator::InvertResult Generator::invert(const Image& target,
                     (static_cast<float>(px) - 128.0f) / 127.5f;
             }
     Tensor target_dev = Tensor::from_host_on(device_, traw.data(), 1, C * HW);
+    return invert_device_target_(target_dev, opt);
+}
+
+Generator::InvertResult Generator::invert(const ImageInput& target,
+                                          const InvertOptions& opt) const {
+    if (!target.is_tensor()) {
+        Image img;
+        img.width = target.width;
+        img.height = target.height;
+        img.channels = 3;
+        std::vector<uint8_t> rgba;
+        extract_rgba8_host(target, rgba);
+        const std::size_t npix = static_cast<std::size_t>(target.width) * target.height;
+        img.rgb.resize(npix * 3);
+        for (std::size_t i = 0; i < npix; ++i) {
+            img.rgb[i * 3 + 0] = rgba[i * 4 + 0];
+            img.rgb[i * 3 + 1] = rgba[i * 4 + 1];
+            img.rgb[i * 3 + 2] = rgba[i * 4 + 2];
+        }
+        return invert(img, opt);
+    }
+    Tensor target_dev = gpu_preproc::preprocess_stylegan3(target, device_, cfg_.img_resolution);
+    return invert_device_target_(target_dev, opt);
+}
+
+Generator::InvertResult Generator::invert_device_target_(const Tensor& target_dev,
+                                                         const InvertOptions& opt) const {
+    const int C = cfg_.img_channels;
+    const int H = cfg_.img_resolution;
+    const int W = cfg_.img_resolution;
+    const int HW = H * W;
 
     // Init W+ = w_avg broadcast over the rows (+ optional gaussian jitter), or a
     // caller-supplied starting latent (resume/refine). The L2 reg always pulls

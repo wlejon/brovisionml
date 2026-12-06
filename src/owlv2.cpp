@@ -1,4 +1,5 @@
 #include "brovisionml/owlv2.h"
+#include "gpu_image_preprocess.h"
 
 #include "brotensor/detail/cpu/thread_pool.h"
 #include "brotensor/ops.h"
@@ -503,6 +504,22 @@ std::vector<Detection> Detector::detect(const uint8_t* pixels, int width, int he
                                         const DetectOptions& opts) const {
     const Pixels px = preprocess(pixels, width, height, channels, cfg_.image_size);
     return decode(predict(px, query_embeds, num_queries), px, opts);
+}
+
+std::vector<Detection> Detector::detect(const ImageInput& img,
+                                        const float* query_embeds, int num_queries,
+                                        const DetectOptions& opts) const {
+    const Pixels px = img.is_tensor()
+        ? gpu_preproc::preprocess_owlv2(img, device(), cfg_.image_size)
+        : preprocess(img.host_pixels, img.width, img.height, img.channels, cfg_.image_size);
+    return decode(predict(px, query_embeds, num_queries), px, opts);
+}
+
+Pixels preprocess(const ImageInput& img, brotensor::Device dev, int size) {
+    if (!img.is_tensor()) {
+        return preprocess(img.host_pixels, img.width, img.height, img.channels, size);
+    }
+    return gpu_preproc::preprocess_owlv2(img, dev, size);
 }
 
 }  // namespace brovisionml::owlv2

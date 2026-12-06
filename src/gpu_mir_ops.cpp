@@ -9,6 +9,7 @@
 
 #include "gpu_mir_ops.h"
 #include "gpu_mir_contracts.h"
+#include "gpu_image_preprocess.h"
 
 #include <brass/codegen/kernel_jit.hpp>
 #include <brass/mir/gpu_opt.hpp>
@@ -975,6 +976,9 @@ std::vector<MirAuditShader> compile_mir_spirv_for_audit() {
             if (mtl_ck.msl.source.empty()) fail(std::string("MSL emit failed for ") + name);
         }
         out.push_back(MirAuditShader{name, vk_ck.spv.words});
+    }
+    for (auto& s : gpu_preproc::compile_preprocess_mir_for_audit()) {
+        out.push_back(std::move(s));
     }
     return out;
 }

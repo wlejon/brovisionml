@@ -9,6 +9,7 @@
 // no-op in the Release configuration this runs in.
 
 #include <brovisionml/version.h>
+#include <brotensor/api.h>
 #include "../src/api/api.h"
 #include "../src/api/host_vision_internal.h"
 #include <eval/eval.h>
@@ -262,6 +263,32 @@ int main() {
                 if (r) return "VisionModel." + m + " on wrong handle: " + r;
             }
         }
+        return "OK";
+    )JS"));
+
+    brotensor::api::installTensor();
+    {
+        auto u8 = brotensor::Tensor::empty_on(brotensor::Device::CPU, 16, 4, brotensor::Dtype::INT8);
+        auto f32 = brotensor::Tensor::zeros_on(brotensor::Device::CPU, 12, 4, brotensor::Dtype::FP32);
+        ev::Persistent u8P(brotensor::api::createGpuTensorValue(std::move(u8)));
+        ev::Persistent f32P(brotensor::api::createGpuTensorValue(std::move(f32)));
+        ev::registerGlobal("__testU8Tensor", u8P.get());
+        ev::registerGlobal("__testF32Tensor", f32P.get());
+    }
+    runJs("GpuTensor image input via readImageOrTensorInput", block(R"JS(
+        const u8 = __testU8Tensor;
+        const f32 = __testF32Tensor;
+        // Direct square GpuTensor (4x4) and explicit { tensor, width, height } (4x3).
+        __testSamHandle.setImage(u8);
+        __testSamHandle.setImage({ tensor: u8, width: 4, height: 4 });
+        __testSamHandle.setImage({ tensor: f32, width: 4, height: 3 });
+        // Non-square direct GpuTensor without width/height must throw TypeError.
+        let r = throwsWith(() => __testSamHandle.setImage(f32), (e) => e instanceof TypeError);
+        if (r) return "non-square direct tensor: " + r;
+        // Mismatched width*height must throw TypeError.
+        r = throwsWith(() => __testSamHandle.setImage({ tensor: f32, width: 5, height: 3 }),
+                       (e) => e instanceof TypeError);
+        if (r) return "mismatched dims: " + r;
         return "OK";
     )JS"));
 

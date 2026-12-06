@@ -1,4 +1,5 @@
 #include "brovisionml/dsine.h"
+#include "gpu_image_preprocess.h"
 
 #include "brotensor/tensor.h"
 
@@ -167,6 +168,57 @@ NormalMap NormalEstimator::estimate(const uint8_t* rgb, int w, int h,
     PreprocessedImage pp = preprocess(rgb, w, h, channels, cfg_.fov_deg);
     set_intrins(pp, 1.0f, 1.0f);
     return run(pp);
+}
+
+NormalMap NormalEstimator::estimate(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return estimate(img.host_pixels, img.width, img.height, img.channels);
+    }
+    int rw = 0, rh = 0;
+    PreprocessedImage pp = gpu_preproc::preprocess_dsine(
+        img, device_, cfg_.fov_deg, cfg_.max_resolution, rw, rh);
+    NormalMap out = run(pp);
+    if (rw != img.width || rh != img.height) {
+        NormalMap full;
+        full.width = img.width;
+        full.height = img.height;
+        full.normals.resize(static_cast<std::size_t>(3) * img.width * img.height);
+        broimage::resize_chw_f32(out.normals.data(), rw, rh, 3,
+                                 full.normals.data(), img.width, img.height,
+                                 broimage::Filter::Bilinear);
+        renormalize_unit(full.normals, img.width, img.height);
+        return full;
+    }
+    return out;
+}
+
+NormalMap NormalEstimator::estimate(const ImageInput& img,
+                                    float fx, float fy, float cx, float cy) const {
+    if (!img.is_tensor()) {
+        return estimate(img.host_pixels, img.width, img.height, img.channels, fx, fy, cx, cy);
+    }
+    int rw = 0, rh = 0;
+    PreprocessedImage pp = gpu_preproc::preprocess_dsine(
+        img, device_, cfg_.fov_deg, cfg_.max_resolution, rw, rh);
+    const float sx = static_cast<float>(rw) / static_cast<float>(img.width);
+    const float sy = static_cast<float>(rh) / static_cast<float>(img.height);
+    pp.intrins.fx = fx * sx;
+    pp.intrins.fy = fy * sy;
+    pp.intrins.cx = cx * sx + static_cast<float>(pp.transform.pad_l);
+    pp.intrins.cy = cy * sy + static_cast<float>(pp.transform.pad_t);
+    NormalMap out = run(pp);
+    if (rw != img.width || rh != img.height) {
+        NormalMap full;
+        full.width = img.width;
+        full.height = img.height;
+        full.normals.resize(static_cast<std::size_t>(3) * img.width * img.height);
+        broimage::resize_chw_f32(out.normals.data(), rw, rh, 3,
+                                 full.normals.data(), img.width, img.height,
+                                 broimage::Filter::Bilinear);
+        renormalize_unit(full.normals, img.width, img.height);
+        return full;
+    }
+    return out;
 }
 
 }  // namespace brovisionml::dsine

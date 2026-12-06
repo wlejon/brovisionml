@@ -29,6 +29,7 @@
 // (out-of-repo goldens, gen_birefnet_golden.py): the Swin backbone stage
 // features and the end-to-end alpha matte.
 
+#include "brovisionml/image_input.h"
 #include "brotensor/tensor.h"
 
 #include <memory>
@@ -73,6 +74,8 @@ public:
     // the net, sigmoid, and resize the matte back to (origW, origH).
     Matte removeBackground(const float* rgb, int origW, int origH,
                            bool rgbIs255 = true, int modelSize = 1024) const;
+
+    Matte removeBackground(const ImageInput& img, int modelSize = 1024) const;
 
     // ── debug / golden hooks ──
     // The 4 raw Swin-L backbone stage features for an NCHW input (no mul_scl

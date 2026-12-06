@@ -2,6 +2,7 @@
 // and dispose(), plus the loaders, which construct the Backbone.
 
 #include "host_vision_internal.h"
+#include "gpu_image_preprocess.h"
 
 #include <algorithm>
 #include <cmath>
@@ -97,10 +98,9 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("encode: opts.size must be a positive multiple of patchSize");
     }
 
-    std::vector<uint8_t> rgba;
-    int inW = 0, inH = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, inW, inH, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("encode: ") + err);
     }
 
@@ -108,11 +108,15 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
     std::vector<int> stages;
     int tokens = 0, dim = 0, patchH = 0, patchW = 0;
     try {
-        std::vector<float> nchw;
-        dinoPreprocess(rgba, inW, inH, size, nchw);
         brotensor::DeviceScope scope(w->device);
-        brotensor::Tensor pxT = brotensor::Tensor::from_host_on(
-            w->device, nchw.data(), 1, 3 * size * size);
+        brotensor::Tensor pxT;
+        if (input.is_tensor()) {
+            pxT = brovisionml::gpu_preproc::preprocess_dino(input, w->device, size, /*bicubic=*/false);
+        } else {
+            std::vector<float> nchw;
+            dinoPreprocess(input.owned_host, input.width, input.height, size, nchw);
+            pxT = brotensor::Tensor::from_host_on(w->device, nchw.data(), 1, 3 * size * size);
+        }
         auto out = w->backbone->encode(pxT, size, size);
         for (const auto& fm : out.feature_maps) {
             maps.push_back(downloadF32(fm));
@@ -164,21 +168,24 @@ Value v3Encode(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("encode: opts.size must be a positive multiple of patchSize");
     }
 
-    std::vector<uint8_t> rgba;
-    int inW = 0, inH = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, inW, inH, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("encode: ") + err);
     }
 
     std::vector<float> feats;
     int tokens = 0, dim = 0, patchH = 0, patchW = 0, prefix = 0;
     try {
-        std::vector<float> nchw;
-        dinoPreprocess(rgba, inW, inH, size, nchw);
         brotensor::DeviceScope scope(w->device);
-        brotensor::Tensor pxT = brotensor::Tensor::from_host_on(
-            w->device, nchw.data(), 1, 3 * size * size);
+        brotensor::Tensor pxT;
+        if (input.is_tensor()) {
+            pxT = brovisionml::gpu_preproc::preprocess_dino(input, w->device, size, /*bicubic=*/false);
+        } else {
+            std::vector<float> nchw;
+            dinoPreprocess(input.owned_host, input.width, input.height, size, nchw);
+            pxT = brotensor::Tensor::from_host_on(w->device, nchw.data(), 1, 3 * size * size);
+        }
         auto out = w->backbone->encode(pxT, size, size);
         feats = downloadF32(out.last_hidden_state);
         tokens = out.last_hidden_state.rows;

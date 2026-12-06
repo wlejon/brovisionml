@@ -6,6 +6,7 @@
 #include "arg_reader.h"
 
 #include <brovisionml/version.h>
+#include <brovisionml/image_input.h>
 #include <brovisionml/depth_anything.h>
 #include <brovisionml/sam.h>
 #include <brovisionml/sam_amg.h>
@@ -247,6 +248,8 @@ bool readFloat32Array(Value val, const float*& outData, size_t& outCount);
 bool readUint8Array(Value val, const uint8_t*& outData, size_t& outCount);
 bool readInt32Array(Value val, const int32_t*& outData, size_t& outCount);
 bool readImageInput(Value val, std::vector<uint8_t>& rgba, int& w, int& h, std::string& err);
+bool readImageOrTensorInput(Value val, ImageInput& out, Value* outTensorKeepAlive,
+                            std::string& err, bool allow3chHost = false);
 
 // Path resolution for the model loaders and the image-by-filename argument
 // (api.h setPathResolver). Every string path a binding hands to brovisionml

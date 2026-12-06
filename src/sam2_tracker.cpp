@@ -43,6 +43,15 @@ int Sam2Tracker::add_frame(const uint8_t* pixels, int w, int h, int channels) {
     return num_frames() - 1;
 }
 
+int Sam2Tracker::add_frame(const ImageInput& img) {
+    Frame f;
+    f.w = img.width;
+    f.h = img.height;
+    f.feats = model_->encode(img);
+    frames_.push_back(std::move(f));
+    return num_frames() - 1;
+}
+
 void Sam2Tracker::reset() {
     for (Frame& f : frames_) {
         f.has_output = f.cond = f.tracked = f.reverse = false;

@@ -225,13 +225,12 @@ Value sgInvert(Value thisVal, std::span<const Value> args) {
     if (!w) return ev::throwTypeError("StyleGAN3.prototype.invert: not a generator");
     if (args.empty()) return ev::throwTypeError("invert(image, opts?): image required");
 
-    std::vector<uint8_t> rgba;
-    int iw = 0, ih = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, iw, ih, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("invert: ") + err);
     }
-    if (iw != w->imgResolution || ih != w->imgResolution) {
+    if (input.width != w->imgResolution || input.height != w->imgResolution) {
         return ev::throwTypeError(
             "invert: image must be square at the model resolution; "
             "resize the source first");
@@ -261,16 +260,6 @@ Value sgInvert(Value thisVal, std::span<const Value> args) {
 
     try {
         brotensor::DeviceScope scope(w->device);
-        sg3::Image target;
-        target.width = iw;
-        target.height = ih;
-        target.channels = 3;
-        target.rgb.resize(static_cast<size_t>(iw) * ih * 3);
-        for (size_t i = 0, n = static_cast<size_t>(iw) * ih; i < n; ++i) {
-            target.rgb[3 * i + 0] = rgba[4 * i + 0];
-            target.rgb[3 * i + 1] = rgba[4 * i + 1];
-            target.rgb[3 * i + 2] = rgba[4 * i + 2];
-        }
 
         sg3::Generator::InvertOptions io;
         io.num_steps = steps;
@@ -286,7 +275,7 @@ Value sgInvert(Value thisVal, std::span<const Value> args) {
         curve.reserve(static_cast<size_t>(steps));
         io.on_step = [&curve](int, float l) { curve.push_back(l); };
 
-        sg3::Generator::InvertResult r = w->generator->invert(target, io);
+        sg3::Generator::InvertResult r = w->generator->invert(input, io);
         brotensor::Tensor wc = r.w.to(brotensor::Device::CPU);
         const float* p = wc.host_f32();
         std::vector<float> wsOut(p, p + static_cast<size_t>(w->numWs) * w->wDim);
@@ -316,10 +305,9 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("removeBackground(image, opts?): image required");
     }
 
-    std::vector<uint8_t> rgba;
-    int inW = 0, inH = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, inW, inH, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("removeBackground: ") + err);
     }
 
@@ -334,21 +322,11 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
     }
 
     std::vector<float> alpha;
-    int outW = inW, outH = inH;
+    int outW = input.width, outH = input.height;
     {
         try {
-            // removeBackground() consumes interleaved float RGB; the decoded
-            // alpha plane does not participate in matting.
-            const size_t n = static_cast<size_t>(inW) * inH;
-            std::vector<float> rgb(n * 3);
-            for (size_t i = 0; i < n; ++i) {
-                rgb[3 * i + 0] = rgba[4 * i + 0];
-                rgb[3 * i + 1] = rgba[4 * i + 1];
-                rgb[3 * i + 2] = rgba[4 * i + 2];
-            }
             brotensor::DeviceScope scope(w->device);
-            auto matte = w->net->removeBackground(rgb.data(), inW, inH,
-                                                  /*rgbIs255=*/true, modelSize);
+            auto matte = w->net->removeBackground(input, modelSize);
             alpha = std::move(matte.alpha);
             outW = matte.width;
             outH = matte.height;
@@ -362,7 +340,8 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
         bytes[i] = static_cast<uint8_t>(
             std::lround(std::clamp(alpha[i], 0.0f, 1.0f) * 255.0f));
     }
-    std::vector<uint8_t> cut = rgba;
+    std::vector<uint8_t> cut;
+    extract_rgba8_host(input, cut);
     for (size_t i = 0; i < alpha.size() && i * 4 + 3 < cut.size(); ++i) {
         cut[4 * i + 3] = bytes[i];
     }

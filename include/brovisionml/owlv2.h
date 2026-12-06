@@ -36,6 +36,7 @@
 // The CPU path is all FP32 and is the parity reference
 // (out-of-repo fixture, tests/test_owlv2_parity.cpp).
 
+#include "brovisionml/image_input.h"
 #include "brotensor/tensor.h"
 
 #include <cstdint>
@@ -106,6 +107,9 @@ struct Pixels {
 Pixels preprocess(const uint8_t* pixels, int width, int height, int channels,
                   int size = 960);
 
+// GPU-resident or host ImageInput preprocess (leaves Pixels::nchw on `dev`).
+Pixels preprocess(const ImageInput& img, brotensor::Device dev, int size = 960);
+
 // Raw head outputs for one image, on the host. P = 3600 patches, Q queries.
 struct Predictions {
     int num_patches = 0, num_queries = 0;
@@ -168,6 +172,10 @@ public:
 
     // preprocess + predict + decode.
     std::vector<Detection> detect(const uint8_t* pixels, int width, int height, int channels,
+                                  const float* query_embeds, int num_queries,
+                                  const DetectOptions& opts = {}) const;
+
+    std::vector<Detection> detect(const ImageInput& img,
                                   const float* query_embeds, int num_queries,
                                   const DetectOptions& opts = {}) const;
 

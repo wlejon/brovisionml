@@ -23,6 +23,7 @@
 // device; detect() preprocesses on the host, uploads the pixels, runs the net
 // on-device, copies the TP map back, and decodes segments on the host.
 
+#include "brovisionml/image_input.h"
 #include "brovisionml/mlsd_preprocess.h"
 
 #include "brotensor/tensor.h"
@@ -83,11 +84,14 @@ public:
 
     // Run the network and return the raw TP map (no decode).
     TpMap infer_tpmap(const uint8_t* rgb, int w, int h, int channels) const;
+    TpMap infer_tpmap(const ImageInput& img) const;
 
     // Detect line segments for an 8-bit interleaved HWC image (channels 1/3/4).
     LineMap detect(const uint8_t* rgb, int w, int h, int channels) const;
+    LineMap detect(const ImageInput& img) const;
 
 private:
+    LineMap decode_tpmap(const TpMap& tp, int orig_w, int orig_h) const;
     TpMap run(const PreprocessedImage& pp) const;
 
     MlsdConfig cfg_;

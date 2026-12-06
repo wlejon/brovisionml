@@ -71,15 +71,14 @@ Value runHedDetect(HedWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Hed.detect: image argument required");
     }
 
-    std::vector<uint8_t> rgba;
-    int width = 0, height = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, width, height, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Hed.detect: ") + err);
     }
     try {
         brotensor::DeviceScope scope(w->device);
-        auto em = w->detector->detect(rgba.data(), width, height, 4);
+        auto em = w->detector->detect(input);
         return scalarPlaneResult(em.width, em.height, em.edge, "edge", "edges");
     } catch (const std::exception& e) {
         return ev::throwError(std::string("HED detect failed: ") + e.what());
@@ -102,15 +101,14 @@ Value runLineartDetect(LineartWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Lineart.detect: image argument required");
     }
 
-    std::vector<uint8_t> rgba;
-    int width = 0, height = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, width, height, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Lineart.detect: ") + err);
     }
     try {
         brotensor::DeviceScope scope(w->device);
-        auto lm = w->detector->detect(rgba.data(), width, height, 4);
+        auto lm = w->detector->detect(input);
         return scalarPlaneResult(lm.width, lm.height, lm.line, "line", "lines");
     } catch (const std::exception& e) {
         return ev::throwError(std::string("Lineart detect failed: ") + e.what());
@@ -133,15 +131,14 @@ Value runMlsdDetect(MlsdWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Mlsd.detect: image argument required");
     }
 
-    std::vector<uint8_t> rgba;
-    int width = 0, height = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, width, height, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Mlsd.detect: ") + err);
     }
     try {
         brotensor::DeviceScope scope(w->device);
-        auto segs = w->detector->detect(rgba.data(), width, height, 4);
+        auto segs = w->detector->detect(input);
         ev::Persistent arr(hostArrayOf(segs.segments.size(), [&segs](size_t i) {
             ObjectBuilder o;
             o.set("x1", static_cast<double>(segs.segments[i].x1));
@@ -178,15 +175,14 @@ Value runOpenposeDetect(OpenposeWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Openpose.detect: image argument required");
     }
 
-    std::vector<uint8_t> rgba;
-    int width = 0, height = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, width, height, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Openpose.detect: ") + err);
     }
     try {
         brotensor::DeviceScope scope(w->device);
-        auto pose = w->detector->detect(rgba.data(), width, height, 4);
+        auto pose = w->detector->detect(input);
         ev::Persistent bodies(hostArrayOf(pose.bodies.size(), [&pose](size_t b) {
             const auto& body = pose.bodies[b];
             ev::Persistent kps(hostArrayOf(body.keypoints.size(), [&body](size_t k) {
@@ -233,17 +229,16 @@ Value runSegformerDetect(SegformerWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Segformer.detect: image argument required");
     }
 
-    std::vector<uint8_t> rgba;
-    int width = 0, height = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, width, height, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Segformer.detect: ") + err);
     }
     std::vector<uint8_t> classes;
-    int outW = width, outH = height;
+    int outW = input.width, outH = input.height;
     try {
         brotensor::DeviceScope scope(w->device);
-        auto sm = w->detector->detect(rgba.data(), width, height, 4);
+        auto sm = w->detector->detect(input);
         classes = std::move(sm.classes);
         outW = sm.width;
         outH = sm.height;

@@ -14,6 +14,7 @@
 
 #include "brovisionml/dinov2.h"
 #include "brovisionml/dpt_head.h"
+#include "brovisionml/image_input.h"
 
 #include "brotensor/tensor.h"
 
@@ -62,6 +63,9 @@ public:
 
     // Estimate depth for an 8-bit interleaved HWC image (channels 1/3/4).
     DepthMap estimate(const uint8_t* rgb, int w, int h, int channels) const;
+
+    // Estimate depth for a host image or device-resident GpuTensor ImageInput.
+    DepthMap estimate(const ImageInput& img) const;
 
 private:
     DepthAnythingConfig cfg_;

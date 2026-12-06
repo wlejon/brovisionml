@@ -24,6 +24,7 @@
 #include "brovisionml/sam2_decoder.h"
 #include "brovisionml/sam2_image_encoder.h"
 #include "brovisionml/sam2_memory.h"
+#include "brovisionml/image_input.h"
 
 #include "brotensor/tensor.h"
 
@@ -74,6 +75,7 @@ public:
 
     // RGB / RGBA / gray, row-major 8-bit.
     void set_image(const uint8_t* pixels, int w, int h, int channels);
+    void set_image(const ImageInput& img);
     bool has_image() const { return !features_.empty(); }
 
     // Prompt the current image. points/labels and/or a box; `mask_input` is an
@@ -90,6 +92,7 @@ public:
     // host when it is reduced.
     brotensor::Tensor preprocess_device(const uint8_t* pixels, int w, int h, int channels) const;
     sam2::ImageFeatures encode(const uint8_t* pixels, int w, int h, int channels) const;
+    sam2::ImageFeatures encode(const ImageInput& img) const;
     // Model-input points + labels for a prompt on a w x h image: box corners
     // (labels 2, 3) first, then the clicks.
     void map_prompt(const Sam2Prompt& prompt, int w, int h,
@@ -134,6 +137,7 @@ public:
     // Encode a frame; returns its index (frames are numbered in add order,
     // which is the sequence order the memory's temporal encodings see).
     int add_frame(const uint8_t* pixels, int w, int h, int channels);
+    int add_frame(const ImageInput& img);
     int num_frames() const { return static_cast<int>(frames_.size()); }
 
     // Prompt the object on `frame`. On a frame that was never tracked this is

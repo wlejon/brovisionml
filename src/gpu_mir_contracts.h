@@ -12,6 +12,8 @@ namespace brovisionml::detail {
 brass::verify::GpuKernelContract dsine_ray_relu_contract();
 brass::verify::GpuKernelContract dsine_angmf_contract();
 brass::verify::GpuKernelContract dpt_preprocess_contract(bool single_channel);
+brass::verify::GpuKernelContract planar_bicubic_norm_contract();
+brass::verify::GpuKernelContract planar_area_downscale_contract();
 
 void optimize_vision_mir_with_contract(
     brass::Function& fn,

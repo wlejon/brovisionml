@@ -33,6 +33,7 @@
 #include "brovisionml/dsine_encoder.h"
 #include "brovisionml/dsine_preprocess.h"
 #include "brovisionml/dsine_refine.h"
+#include "brovisionml/image_input.h"
 
 #include <cstdint>
 #include <cstddef>
@@ -105,6 +106,10 @@ public:
     // internally to stay aligned to content.
     NormalMap estimate(const uint8_t* rgb, int w, int h, int channels,
                        float fx, float fy, float cx, float cy) const;
+
+    // Host or device-resident ImageInput overloads.
+    NormalMap estimate(const ImageInput& img) const;
+    NormalMap estimate(const ImageInput& img, float fx, float fy, float cx, float cy) const;
 
 private:
     NormalMap run(const PreprocessedImage& pp) const;

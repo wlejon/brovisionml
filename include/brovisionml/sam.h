@@ -13,6 +13,7 @@
 // predicted masks back out to the original image resolution.
 
 #include "brovisionml/sam_image_encoder.h"
+#include "brovisionml/image_input.h"
 #include "brovisionml/sam_prompt_encoder.h"
 #include "brovisionml/sam_mask_decoder.h"
 #include "brovisionml/sam_preprocess.h"
@@ -90,6 +91,7 @@ public:
     // `channels` 1 (gray), 3 (RGB), or 4 (RGBA). Caches the dense image
     // embedding and the preprocessing transform for subsequent segment() calls.
     void set_image(const uint8_t* pixels, int w, int h, int channels);
+    void set_image(const ImageInput& img);
     bool has_image() const { return has_image_; }
 
     // Segment the current image. points/labels (label 1 = foreground click,

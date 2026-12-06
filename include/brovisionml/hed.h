@@ -28,6 +28,7 @@
 // Default device is CPU.
 
 #include "brovisionml/hed_preprocess.h"
+#include "brovisionml/image_input.h"
 #include "brovisionml/tile_runner.h"
 
 #include "brotensor/tensor.h"
@@ -88,6 +89,7 @@ public:
 
     // Detect soft edges for an 8-bit interleaved HWC image (channels 1/3/4).
     EdgeMap detect(const uint8_t* rgb, int w, int h, int channels) const;
+    EdgeMap detect(const ImageInput& img) const;
 
 private:
     EdgeMap run(const PreprocessedImage& pp) const;

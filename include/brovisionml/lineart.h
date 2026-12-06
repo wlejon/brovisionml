@@ -31,6 +31,7 @@
 // a device. detect() preprocesses on the host, uploads the pixels, runs the
 // generator on-device, and copies the line map back to the host. Default CPU.
 
+#include "brovisionml/image_input.h"
 #include "brovisionml/lineart_preprocess.h"
 #include "brovisionml/tile_runner.h"
 
@@ -97,6 +98,7 @@ public:
 
     // Detect line drawing for an 8-bit interleaved HWC image (channels 1/3/4).
     LineMap detect(const uint8_t* rgb, int w, int h, int channels) const;
+    LineMap detect(const ImageInput& img) const;
 
 private:
     LineMap run(const PreprocessedImage& pp) const;

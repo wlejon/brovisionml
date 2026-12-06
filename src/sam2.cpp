@@ -1,4 +1,5 @@
 #include "brovisionml/sam2.h"
+#include "gpu_image_preprocess.h"
 
 #include "sam2_ops.h"
 
@@ -139,10 +140,23 @@ sam2::ImageFeatures Sam2::encode(const uint8_t* pixels, int w, int h, int channe
     return encoder_.encode(preprocess_device(pixels, w, h, channels));
 }
 
+sam2::ImageFeatures Sam2::encode(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return encode(img.host_pixels, img.width, img.height, img.channels);
+    }
+    return encoder_.encode(gpu_preproc::preprocess_sam2(img, encoder_.device(), cfg_.image_size));
+}
+
 void Sam2::set_image(const uint8_t* pixels, int w, int h, int channels) {
     features_ = encode(pixels, w, h, channels);
     image_w_ = w;
     image_h_ = h;
+}
+
+void Sam2::set_image(const ImageInput& img) {
+    features_ = encode(img);
+    image_w_ = img.width;
+    image_h_ = img.height;
 }
 
 void Sam2::map_prompt(const Sam2Prompt& prompt, int w, int h,

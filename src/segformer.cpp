@@ -1,4 +1,5 @@
 #include "brovisionml/segformer.h"
+#include "gpu_image_preprocess.h"
 
 #include "brovisionml/segformer_preprocess.h"
 
@@ -582,13 +583,25 @@ Logits SegformerDetector::infer_logits(const uint8_t* rgb, int w, int h,
 
 SegMap SegformerDetector::detect(const uint8_t* rgb, int w, int h,
                                  int channels) const {
+    PreprocessedImage pp = preprocess(rgb, w, h, channels, cfg_.model_size);
+    Tensor px = (impl_->device == brotensor::Device::CPU)
+                    ? pp.pixels : pp.pixels.to(impl_->device);
+    return detect_from_device_pixels_(px, w, h);
+}
+
+SegMap SegformerDetector::detect(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return detect(img.host_pixels, img.width, img.height, img.channels);
+    }
+    Tensor px = gpu_preproc::preprocess_segformer(img, impl_->device, cfg_.model_size);
+    return detect_from_device_pixels_(px, img.width, img.height);
+}
+
+SegMap SegformerDetector::detect_from_device_pixels_(const Tensor& px, int w, int h) const {
     // HF upsamples the LOGITS (bilinear, align_corners=False) to the input size
     // and argmaxes there; do the same on the compute device — interp2d over the
     // (C, gH, gW) logits, per-pixel argmax over channels — and download only
     // the (h*w) INT32 class map.
-    PreprocessedImage pp = preprocess(rgb, w, h, channels, cfg_.model_size);
-    Tensor px = (impl_->device == brotensor::Device::CPU)
-                    ? pp.pixels : pp.pixels.to(impl_->device);
     int gH = 0, gW = 0;
     Tensor logits_dev = infer_logits_dev_(px, &gH, &gW);
     const int C = impl_->mc.num_labels;

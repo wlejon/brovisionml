@@ -5,6 +5,7 @@ add_library(brovisionml_api STATIC
     native_vision_generative.cpp
     native_vision_models.cpp
     native_vision_ops.cpp
+    native_vision_image_input.cpp
     native_vision_sam.cpp
     native_vision_sam2.cpp
     native_vision_owlv2.cpp
@@ -19,6 +20,7 @@ target_include_directories(brovisionml_api PUBLIC
 target_link_libraries(brovisionml_api PUBLIC
     brovisionml
     brotensor
+    brotensor_api
     bronze_runtime_shared
 )
 

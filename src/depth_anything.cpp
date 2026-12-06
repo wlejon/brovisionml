@@ -1,6 +1,7 @@
 #include "brovisionml/depth_anything.h"
 
 #include "brovisionml/dpt_preprocess.h"
+#include "gpu_image_preprocess.h"
 
 #include "brotensor/ops.h"
 
@@ -92,6 +93,36 @@ DepthMap DepthEstimator::estimate(const uint8_t* rgb, int w, int h,
     out.width  = w;
     out.height = h;
     out.depth.assign(d, d + static_cast<std::size_t>(w) * h);
+    return out;
+}
+
+DepthMap DepthEstimator::estimate(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return estimate(img.host_pixels, img.width, img.height, img.channels);
+    }
+    detail::profile_mark(device_, nullptr);
+    int rw = 0, rh = 0;
+    brotensor::Tensor px = gpu_preproc::preprocess_dpt(
+        img, device_, cfg_.input_size, cfg_.multiple, cfg_.keep_aspect_ratio, rw, rh);
+    detail::profile_mark(device_, "preprocess");
+
+    dinov2::BackboneOutput bo = backbone_.encode(px, rh, rw);
+    detail::profile_mark(device_, "backbone");
+    brotensor::Tensor depth_model =
+        head_.forward(bo.feature_maps, bo.patch_h, bo.patch_w);
+    detail::profile_mark(device_, "dpt head");
+
+    brotensor::Tensor depth_full;
+    brotensor::interp2d_forward(depth_model, /*N=*/1, /*C=*/1, rh, rw,
+                                img.height, img.width, /*bilinear=*/1, depth_full);
+    detail::profile_mark(device_, "resize+download");
+
+    brotensor::Tensor host = depth_full.to(brotensor::Device::CPU);
+    const float* d = host.host_f32();
+    DepthMap out;
+    out.width  = img.width;
+    out.height = img.height;
+    out.depth.assign(d, d + static_cast<std::size_t>(img.width) * img.height);
     return out;
 }
 

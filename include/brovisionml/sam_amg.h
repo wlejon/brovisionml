@@ -35,6 +35,7 @@
 // still runs once per crop.
 
 #include "brovisionml/sam.h"
+#include "brovisionml/image_input.h"
 
 #include <array>
 #include <cstdint>
@@ -88,6 +89,7 @@ public:
     // "sam::AutomaticMaskGenerator: ") on an invalid image or config.
     std::vector<GeneratedMask> generate(const uint8_t* pixels, int w, int h,
                                         int channels);
+    std::vector<GeneratedMask> generate(const ImageInput& img);
 
     const AmgConfig& config() const { return cfg_; }
 

@@ -1,4 +1,6 @@
 #include "brovisionml/sam_amg.h"
+#include "gpu_image_preprocess.h"
+#include "brotensor/ops/spatial.h"
 
 #include <algorithm>
 #include <cmath>
@@ -329,13 +331,27 @@ std::vector<GeneratedMask> AutomaticMaskGenerator::generate(const uint8_t* pixel
     if (!pixels || w <= 0 || h <= 0) fail("empty image");
     if (channels != 1 && channels != 3 && channels != 4)
         fail("channels must be 1, 3, or 4");
+    return generate(ImageInput::from_host(pixels, w, h, channels));
+}
+
+std::vector<GeneratedMask> AutomaticMaskGenerator::generate(const ImageInput& img) {
+    if (!img.valid()) fail("empty image");
+    const int w = img.width, h = img.height;
+    const int channels = img.channels;
+    const uint8_t* pixels = img.host_pixels;
+    if (!img.is_tensor() && channels != 1 && channels != 3 && channels != 4)
+        fail("channels must be 1, 3, or 4");
 
     const std::vector<CropBox> crops =
         generate_crop_boxes(w, h, cfg_.crop_n_layers, cfg_.crop_overlap_ratio);
 
     std::vector<Candidate> kept;  // survivors of within-crop NMS, all crops
 
-    std::vector<uint8_t> crop_buf;  // reused scratch for non-trivial crops
+    std::vector<uint8_t> crop_buf;  // reused scratch for non-trivial host crops
+    brotensor::Tensor planar_rgb;
+    if (img.is_tensor() && crops.size() > 1) {
+        planar_rgb = gpu_preproc::to_planar_rgb_f32(img, model_.device(), /*range_255=*/false);
+    }
 
     for (const CropBox& crop : crops) {
         const int cw = crop.x1 - crop.x0;
@@ -344,7 +360,15 @@ std::vector<GeneratedMask> AutomaticMaskGenerator::generate(const uint8_t* pixel
 
         // Set the image (the whole crop, or the original buffer for layer 0).
         if (crop.x0 == 0 && crop.y0 == 0 && cw == w && ch == h) {
-            model_.set_image(pixels, w, h, channels);
+            if (img.is_tensor()) {
+                model_.set_image(img);
+            } else {
+                model_.set_image(pixels, w, h, channels);
+            }
+        } else if (img.is_tensor()) {
+            brotensor::Tensor crop_t;
+            brotensor::slice2d_forward(planar_rgb, 1, 3, h, w, crop.y0, crop.x0, ch, cw, crop_t);
+            model_.set_image(ImageInput::from_tensor_ref(crop_t, cw, ch));
         } else {
             crop_buf.assign(static_cast<std::size_t>(cw) * ch * channels, 0);
             for (int y = 0; y < ch; ++y) {

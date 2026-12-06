@@ -1,4 +1,5 @@
 #include "brovisionml/openpose.h"
+#include "gpu_image_preprocess.h"
 
 #include "brotensor/detail/cpu/thread_pool.h"
 #include "brotensor/ops.h"
@@ -381,6 +382,14 @@ PafHeatmap OpenposeDetector::infer_maps(const uint8_t* rgb, int w, int h,
     return run(pp);
 }
 
+PafHeatmap OpenposeDetector::infer_maps(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return infer_maps(img.host_pixels, img.width, img.height, img.channels);
+    }
+    PreprocessedImage pp = gpu_preproc::preprocess_openpose(img, device(), cfg_.detect_resolution);
+    return run(pp);
+}
+
 // ── Decode ────────────────────────────────────────────────────────────────
 
 PoseResult OpenposeDetector::detect(const uint8_t* rgb, int w, int h,
@@ -390,8 +399,20 @@ PoseResult OpenposeDetector::detect(const uint8_t* rgb, int w, int h,
         resize_to_detect(rgb, w, h, channels, cfg_.detect_resolution, dw, dh);
     PreprocessedImage pp = preprocess_from_detect(det.data(), dw, dh);
     const PafHeatmap maps = run(pp);
+    return decode_maps(maps, pp.transform);
+}
 
-    const OpenposeTransform& tf = pp.transform;
+PoseResult OpenposeDetector::detect(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return detect(img.host_pixels, img.width, img.height, img.channels);
+    }
+    PreprocessedImage pp = gpu_preproc::preprocess_openpose(img, device(), cfg_.detect_resolution);
+    const PafHeatmap maps = run(pp);
+    return decode_maps(maps, pp.transform);
+}
+
+PoseResult OpenposeDetector::decode_maps(const PafHeatmap& maps,
+                                         const OpenposeTransform& tf) const {
     const int H = tf.detect_h, W = tf.detect_w;       // detect-res dims (oriImg)
     const int nh = maps.height, nw = maps.width;       // network-res dims
     const int stride = 8;

@@ -204,14 +204,13 @@ Value sam2SetImage(Value thisVal, std::span<const Value> args) {
     auto* w = sam2Self(thisVal);
     if (!w) return ev::throwTypeError("Sam2.prototype.setImage: not a Sam2 instance");
     if (args.empty()) return ev::throwTypeError("setImage(image, opts?): image is required");
-    std::vector<uint8_t> rgba;
-    int iw = 0, ih = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, iw, ih, err)) return ev::throwTypeError("setImage: " + err);
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) return ev::throwTypeError("setImage: " + err);
     if (!(w->loaded && w->sam)) return ev::throwError("Sam2.setImage: model is not loaded");
     try {
         brotensor::DeviceScope scope(w->device);
-        w->sam->set_image(rgba.data(), iw, ih, 4);
+        w->sam->set_image(input);
     } catch (const std::exception& e) {
         return ev::throwError(std::string("setImage failed: ") + e.what());
     }
@@ -272,13 +271,12 @@ Value trkAddFrame(Value thisVal, std::span<const Value> args) {
     auto* t = sam2TrackerSelf(thisVal);
     if (!t) return ev::throwTypeError("Sam2Tracker.prototype.addFrame: not a Sam2Tracker");
     if (args.empty()) return ev::throwTypeError("addFrame(image): image is required");
-    std::vector<uint8_t> rgba;
-    int iw = 0, ih = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, iw, ih, err)) return ev::throwTypeError("addFrame: " + err);
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) return ev::throwTypeError("addFrame: " + err);
     try {
         brotensor::DeviceScope scope(t->device);
-        return ev::fromDouble(t->tracker->add_frame(rgba.data(), iw, ih, 4));
+        return ev::fromDouble(t->tracker->add_frame(input));
     } catch (const std::exception& e) {
         return ev::throwError(std::string("addFrame failed: ") + e.what());
     }

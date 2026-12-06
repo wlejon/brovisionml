@@ -81,43 +81,6 @@ std::vector<float> embedQueries(Owlv2Wrapper& w, const std::vector<std::string>&
     return out;
 }
 
-// A file path, or { width, height, data | pixels, channels? } of 8-bit RGB or
-// RGBA rows (ImageData, a bro.image decode result).
-bool readRgbImage(Value val, std::vector<uint8_t>& px, int& w, int& h, int& ch, std::string& err) {
-    ev::Persistent img(val);
-    if (ev::isString(img.get()) || !ev::isObject(img.get())) {
-        ch = 4;
-        return readImageInput(img.get(), px, w, h, err);
-    }
-    const double wd = optDouble(img.get(), "width", 0.0);
-    const double hd = optDouble(img.get(), "height", 0.0);
-    int channels = optInt(img.get(), "channels", 0);
-    if (!(wd >= 1.0 && hd >= 1.0 && wd <= 65536.0 && hd <= 65536.0)) {
-        err = "image { width, height } must be positive integers (at most 65536)";
-        return false;
-    }
-    w = static_cast<int>(wd);
-    h = static_cast<int>(hd);
-    Value data = ev::getProperty(img.get(), "data");
-    if (ev::isUndefined(data) || ev::isNull(data)) data = ev::getProperty(img.get(), "pixels");
-    // The data pointer is read right after the last allocating call.
-    const uint8_t* bytes = nullptr;
-    size_t count = 0;
-    if (!readUint8Array(data, bytes, count) || !bytes) {
-        err = "image.data (or .pixels) must be a Uint8Array / Uint8ClampedArray";
-        return false;
-    }
-    const size_t n = static_cast<size_t>(w) * h;
-    if (channels == 0) channels = count >= n * 4 ? 4 : 3;
-    if ((channels != 3 && channels != 4) || count < n * channels) {
-        err = "image data too small for width * height * channels (3 or 4)";
-        return false;
-    }
-    ch = channels;
-    px.assign(bytes, bytes + n * channels);
-    return true;
-}
-
 Value owlEmbedQueries(Value thisVal, std::span<const Value> args) {
     Owlv2Wrapper* w = owlSelf(thisVal);
     if (!w) return ev::throwTypeError("Owlv2.prototype.embedQueries: not an Owlv2 instance");
@@ -156,15 +119,16 @@ Value owlDetect(Value thisVal, std::span<const Value> args) {
     o.max_detections = optInt(args[1], "maxDetections", o.max_detections);
     if (o.max_detections < 1) return ev::throwRangeError("Owlv2.detect: maxDetections must be >= 1");
 
-    std::vector<uint8_t> px;
-    int iw = 0, ih = 0, ch = 4;
-    if (!readRgbImage(args[0], px, iw, ih, ch, err)) return ev::throwTypeError("Owlv2.detect: " + err);
+    ImageInput input;
+    if (!readImageOrTensorInput(args[0], input, nullptr, err, /*allow3chHost=*/true)) {
+        return ev::throwTypeError("Owlv2.detect: " + err);
+    }
 
     std::vector<brovisionml::owlv2::Detection> dets;
     try {
         brotensor::DeviceScope scope(w->device);
         const std::vector<float> q = embedQueries(*w, queries);
-        dets = w->det->detect(px.data(), iw, ih, ch, q.data(), static_cast<int>(queries.size()), o);
+        dets = w->det->detect(input, q.data(), static_cast<int>(queries.size()), o);
     } catch (const std::exception& e) {
         return ev::throwError(std::string("Owlv2.detect failed: ") + e.what());
     }

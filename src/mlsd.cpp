@@ -1,4 +1,5 @@
 #include "brovisionml/mlsd.h"
+#include "gpu_image_preprocess.h"
 
 #include "brotensor/ops.h"
 #include "brotensor/safetensors.h"
@@ -367,11 +368,32 @@ TpMap MLSDdetector::infer_tpmap(const uint8_t* rgb, int w, int h,
     return run(pp);
 }
 
+TpMap MLSDdetector::infer_tpmap(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return infer_tpmap(img.host_pixels, img.width, img.height, img.channels);
+    }
+    PreprocessedImage pp;
+    pp.pixels = gpu_preproc::preprocess_mlsd(img, device(), cfg_.model_size);
+    pp.transform.orig_w = img.width;
+    pp.transform.orig_h = img.height;
+    pp.transform.model_size = cfg_.model_size;
+    pp.transform.tp_w = cfg_.model_size / 2;
+    pp.transform.tp_h = cfg_.model_size / 2;
+    return run(pp);
+}
+
 // ── Decode ────────────────────────────────────────────────────────────────
 
 LineMap MLSDdetector::detect(const uint8_t* rgb, int w, int h,
                              int channels) const {
-    const TpMap tp = infer_tpmap(rgb, w, h, channels);
+    return decode_tpmap(infer_tpmap(rgb, w, h, channels), w, h);
+}
+
+LineMap MLSDdetector::detect(const ImageInput& img) const {
+    return decode_tpmap(infer_tpmap(img), img.width, img.height);
+}
+
+LineMap MLSDdetector::decode_tpmap(const TpMap& tp, int w, int h) const {
     const int H = tp.height, W = tp.width, plane = H * W;
     const float* center = tp.data.data();                 // channel 0
     const float* d0 = tp.data.data() + 1 * plane;         // disp x_start

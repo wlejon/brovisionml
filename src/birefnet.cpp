@@ -9,6 +9,7 @@
 // relative-position + shifted-window additive bias).
 
 #include "brovisionml/birefnet.h"
+#include "gpu_image_preprocess.h"
 
 #include "weights_util.h"
 
@@ -767,14 +768,30 @@ Matte BiRefNet::removeBackground(const float* rgb, int origW, int origH,
             rp[c * sp2 + i] = (rp[c * sp2 + i] - mean[c]) / sd[c];
 
     Tensor logits = impl_->forwardLogits(rs.to(impl_->dev), modelSize, modelSize);
-    Tensor lh = (logits.device == Device::CPU) ? logits : logits.to(Device::CPU);
-    Tensor alpha; bt::sigmoid_forward(lh, alpha);
+    Tensor alpha; bt::sigmoid_forward(logits, alpha);
     Tensor back;
     bt::interp2d_align_corners_forward(alpha, 1, 1, modelSize, modelSize, origH, origW, 1, back);
+    Tensor back_h = (back.device == Device::CPU) ? back : back.to(Device::CPU);
 
     Matte mt; mt.width = origW; mt.height = origH;
-    const float* bp = back.host_f32();
+    const float* bp = back_h.host_f32();
     mt.alpha.assign(bp, bp + static_cast<size_t>(origW) * origH);
+    return mt;
+}
+
+Matte BiRefNet::removeBackground(const ImageInput& img, int modelSize) const {
+    if (!impl_->loaded) throw std::runtime_error("birefnet: removeBackground before load()");
+    Tensor norm = gpu_preproc::preprocess_birefnet(img, impl_->dev, modelSize);
+    Tensor logits = impl_->forwardLogits(norm, modelSize, modelSize);
+    Tensor alpha; bt::sigmoid_forward(logits, alpha);
+    Tensor back;
+    bt::interp2d_align_corners_forward(alpha, 1, 1, modelSize, modelSize,
+                                       img.height, img.width, 1, back);
+    Tensor back_h = (back.device == Device::CPU) ? back : back.to(Device::CPU);
+
+    Matte mt; mt.width = img.width; mt.height = img.height;
+    const float* bp = back_h.host_f32();
+    mt.alpha.assign(bp, bp + static_cast<size_t>(img.width) * img.height);
     return mt;
 }
 

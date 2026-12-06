@@ -32,6 +32,7 @@
 // device; detect() preprocesses on the host, uploads pixels, runs the net
 // on-device, copies the raw maps back, and decodes on the host.
 
+#include "brovisionml/image_input.h"
 #include "brovisionml/openpose_preprocess.h"
 
 #include "brotensor/tensor.h"
@@ -103,14 +104,17 @@ public:
 
     // Run the network and return the raw stage-6 PAF + heatmap (no postproc).
     PafHeatmap infer_maps(const uint8_t* rgb, int w, int h, int channels) const;
+    PafHeatmap infer_maps(const ImageInput& img) const;
 
     // Full pipeline: preprocess -> net -> host decode -> people.
     PoseResult detect(const uint8_t* rgb, int w, int h, int channels) const;
+    PoseResult detect(const ImageInput& img) const;
 
     // Rasterize a PoseResult to a HxWx3 RGB canvas (draw_bodypose).
     static std::vector<uint8_t> draw(const PoseResult& r);
 
 private:
+    PoseResult decode_maps(const PafHeatmap& maps, const OpenposeTransform& tf) const;
     PafHeatmap run(const PreprocessedImage& pp) const;
 
     OpenposeConfig cfg_;

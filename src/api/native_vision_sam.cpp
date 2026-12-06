@@ -126,20 +126,19 @@ Value samSetImage(Value thisVal, std::span<const Value> args) {
     if (!w) return ev::throwTypeError("Sam.prototype.setImage: not a Sam instance");
     if (args.empty()) return ev::throwTypeError("setImage(image, opts?): image is required");
 
-    std::vector<uint8_t> rgba;
-    int imgW = 0, imgH = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, imgW, imgH, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("setImage: ") + err);
     }
 
-    w->imageW = imgW;
-    w->imageH = imgH;
+    w->imageW = input.width;
+    w->imageH = input.height;
     w->hasImage = true;
     if (w->loaded && w->sam) {
         try {
             brotensor::DeviceScope scope(w->device);
-            w->sam->set_image(rgba.data(), imgW, imgH, 4);
+            w->sam->set_image(input);
         } catch (const std::exception& e) {
             return ev::throwError(std::string("setImage failed: ") + e.what());
         }
@@ -209,12 +208,12 @@ static Value samSegmentEverythingDirect(SamWrapper* w, std::span<const Value> ar
         return ev::throwTypeError("segmentEverything(image, opts?): image required");
     }
 
-    std::vector<uint8_t> rgba;
-    int inW = 0, inH = 0;
+    ImageInput input;
     std::string err;
-    if (!readImageInput(args[0], rgba, inW, inH, err)) {
+    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("segmentEverything: ") + err);
     }
+    const int inW = input.width, inH = input.height;
 
     brovisionml::sam::AmgConfig cfg;
     if (args.size() > 1 && ev::isObject(args[1])) {
@@ -244,7 +243,7 @@ static Value samSegmentEverythingDirect(SamWrapper* w, std::span<const Value> ar
     try {
         brotensor::DeviceScope scope(w->device);
         brovisionml::sam::AutomaticMaskGenerator gen(*w->sam, cfg);
-        masks = gen.generate(rgba.data(), inW, inH, 4);
+        masks = gen.generate(input);
     } catch (const std::exception& e) {
         return ev::throwError(std::string("segmentEverything failed: ") + e.what());
     }
@@ -296,10 +295,10 @@ Value runSamSegment(SamWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Sam.segment: image or prompt argument required");
     }
 
-    std::vector<uint8_t> rgba;
-    int inW = 0, inH = 0;
+    ImageInput input;
     std::string err;
-    if (readImageInput(args[0], rgba, inW, inH, err)) {
+    if (readImageOrTensorInput(args[0], input, nullptr, err)) {
+        const int inW = input.width, inH = input.height;
         if (args.size() > 1 && ev::isObject(args[1])) {
             // One read, one check, before the next read: isJsArray allocates.
             bool hasPrompt = false;
@@ -314,7 +313,7 @@ Value runSamSegment(SamWrapper* w, std::span<const Value> args) {
             if (hasPrompt) {
                 try {
                     brotensor::DeviceScope scope(w->device);
-                    w->sam->set_image(rgba.data(), inW, inH, 4);
+                    w->sam->set_image(input);
                     w->hasImage = true;
                     w->imageW = inW;
                     w->imageH = inH;
