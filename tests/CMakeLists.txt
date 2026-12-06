@@ -37,7 +37,7 @@ brovisionml_add_test(brovisionml_test_sam               test_sam.cpp)
 target_compile_definitions(brovisionml_test_sam PRIVATE
     BROVISIONML_WEIGHTS_DIR="${CMAKE_SOURCE_DIR}/weights")
 brovisionml_add_test(brovisionml_test_sam_amg           test_sam_amg.cpp)
-# SAM 2.1 parity vs facebookresearch/sam2 (fixture from tests/ref/gen_sam2_fixture.py).
+# SAM 2.1 parity vs facebookresearch/sam2 (out-of-repo fixture in tests/fixtures/).
 brovisionml_add_test(brovisionml_test_sam2              test_sam2.cpp)
 target_compile_definitions(brovisionml_test_sam2 PRIVATE
     BROVISIONML_SAM2_DIR="${CMAKE_SOURCE_DIR}/weights/sam2.1-hiera-base-plus"
@@ -56,9 +56,9 @@ target_compile_definitions(brovisionml_test_stylegan3_generate PRIVATE
 # StyleGAN3-R NVlabs numeric-parity test: the config-R channel schedule always
 # runs; the golden parity part is gated on the converted checkpoint
 # (weights/stylegan3-r-ffhqu-256/model.safetensors, via
-# scripts/convert-stylegan3.py) and the golden_stylegan3.bin dump under
-# weights/stylegan3-r-ffhqu-256/golden (scripts/dump-stylegan3-golden.py,
-# generated out-of-repo, never committed); skips cleanly when either is absent.
+# scripts/convert-stylegan3.js) and the golden_stylegan3.bin dump under
+# weights/stylegan3-r-ffhqu-256/golden (generated out-of-repo,
+# never committed); skips cleanly when either is absent.
 brovisionml_add_test(brovisionml_test_stylegan3_parity test_stylegan3_parity.cpp)
 target_compile_definitions(brovisionml_test_stylegan3_parity PRIVATE
     BROVISIONML_WEIGHTS_DIR="${CMAKE_SOURCE_DIR}/weights")
@@ -188,8 +188,8 @@ target_compile_definitions(brovisionml_test_segformer PRIVATE
 
 # OWLv2: the weights-free preprocessing / decode test always runs; the parity
 # test against transformers needs the HF release (BROVISIONML_OWLV2_DIR, else
-# ../brovisionml-data/owlv2) and tests/fixtures/owlv2.bin from
-# tests/ref/gen_owlv2_fixture.py (gitignored), and skips cleanly without them.
+# ../brovisionml-data/owlv2) and out-of-repo tests/fixtures/owlv2.bin
+# (gitignored), and skips cleanly without them.
 brovisionml_add_test(brovisionml_test_owlv2            test_owlv2.cpp)
 brovisionml_add_test(brovisionml_test_owlv2_parity     test_owlv2_parity.cpp)
 target_compile_definitions(brovisionml_test_owlv2_parity PRIVATE

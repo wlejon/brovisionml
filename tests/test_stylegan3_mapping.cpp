@@ -10,7 +10,7 @@
 //     under weights/, load the mapping network and assert the W+ output shape
 //     (num_ws, w_dim), finiteness, and the truncation invariant — with psi=0
 //     every truncated row collapses onto w_avg. Convert a checkpoint with
-//       scripts/convert-stylegan3.py
+//       scripts/convert-stylegan3.js
 //     When absent the test prints why and exits 0 (clean skip).
 
 #define _CRT_SECURE_NO_WARNINGS

@@ -76,8 +76,8 @@ The HF release loads as-is (no conversion): `brovisionml-data/owlv2`
 google/owlv2-base-patch16-ensemble`.
 
 `tests/test_owlv2.cpp` checks preprocessing and decode with no weights.
-`tests/test_owlv2_parity.cpp` compares every stage with
-`tests/ref/gen_owlv2_fixture.py`'s transformers dump (a synthetic 1280 x 800
+`tests/test_owlv2_parity.cpp` compares every stage with an out-of-repo
+transformers reference dump (`tests/fixtures/owlv2.bin`, a synthetic 1280 x 800
 image, five queries) and skips without the weights or the fixture:
 
 | Stage | CPU max abs | Vulkan FP16 max abs (p99) |

@@ -5,7 +5,7 @@
 //   * Weights-gated: when a converted StyleGAN3-R checkpoint is present under
 //     weights/, run the full z -> W+ -> RGB pipeline and assert the image shape
 //     (res x res x 3), finiteness, spatial variation, and CPU/CUDA parity.
-//     Convert a checkpoint with scripts/convert-stylegan3.py; when absent the
+//     Convert a checkpoint with scripts/convert-stylegan3.js; when absent the
 //     test prints why and exits 0 (clean skip).
 //
 // This is the gate that exercises the whole synthesis stack on real weights;

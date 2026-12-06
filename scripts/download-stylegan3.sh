@@ -2,16 +2,15 @@
 # Fetch + convert an NVlabs StyleGAN3 checkpoint for brovisionml testing.
 #
 # Unlike the SAM / Depth-Anything models (download-weights.sh — plain HF
-# safetensors, no offline step), StyleGAN3 ships as Python *pickles* that must be
-# flattened to safetensors with the NVlabs repo on PYTHONPATH (see
-# scripts/convert-stylegan3.py). This script does the whole chain:
+# safetensors, no offline step), StyleGAN3 ships as PyTorch *pickles* that must
+# be flattened to safetensors (see scripts/convert-stylegan3.js). This script
+# does the whole chain with Bronze (no Python, PyTorch, or NVlabs repo clone):
 #
 #   1. download the released pickle from NVIDIA NGC into .cache/
-#   2. clone NVlabs/stylegan3 into .cache/stylegan3-repo (needed to unpickle)
-#   3. run convert-stylegan3.py -> weights/<subdir>/model.safetensors
+#   2. run convert-stylegan3.js via bronze -> weights/<subdir>/model.safetensors
 #
 # so test_stylegan3_generate / test_stylegan3_parity light up. Pass --no-convert
-# to stop after the download (e.g. on a box without torch).
+# to stop after the download.
 #
 # Both config families load: config-R (rotation-equivariant, 1x1 convs, radial
 # filters) and config-T (translation-equivariant, 3x3 convs, separable filters).
@@ -31,9 +30,9 @@
 #   --no-convert   download the pickle only; skip the safetensors conversion
 #   --force        re-download / re-convert even if outputs already exist
 #
-# Conversion needs: python, torch, safetensors (pip install torch safetensors).
-# The pickle and the cloned repo live under .cache/ (git-ignored); only the
-# converted weights/<subdir>/model.safetensors is what the tests read.
+# Conversion uses the `bronze` CLI (override path with BRONZE_BIN).
+# The downloaded pickle lives under .cache/ (git-ignored); only the converted
+# weights/<subdir>/model.safetensors is what the tests read.
 
 set -euo pipefail
 
@@ -47,7 +46,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --no-convert) CONVERT=0; shift ;;
         --force)      FORCE=1; shift ;;
-        -h|--help)    sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)    sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "error: unknown flag '$1' (try --help)" >&2; exit 2 ;;
         *)  if [[ "$1" =~ $VALID ]]; then MODEL="$1"; shift
             else echo "error: unknown model '$1' (try --help)" >&2; exit 2; fi ;;
@@ -63,7 +62,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CACHE="$REPO_ROOT/.cache"
 PKL_PATH="$CACHE/$PKL.pkl"
-NV_REPO="$CACHE/stylegan3-repo"
 OUT_DIR="$REPO_ROOT/weights/$MODEL"
 OUT="$OUT_DIR/model.safetensors"
 
@@ -90,24 +88,21 @@ echo
 
 if [ "$CONVERT" -eq 0 ]; then
     echo "Done (download only). Convert with:"
-    echo "  python scripts/convert-stylegan3.py '$PKL_PATH' '$OUT' --repo '$NV_REPO'"
+    echo "  bronze run scripts/convert-stylegan3.js -- '$PKL_PATH' '$OUT'"
     exit 0
 fi
 
-# --- 2. clone the NVlabs repo (needed to unpickle) --------------------------
-if [ ! -f "$NV_REPO/torch_utils/persistence.py" ]; then
-    echo "==> cloning NVlabs/stylegan3 (shallow) for unpickling"
-    rm -rf "$NV_REPO"
-    git clone --depth 1 https://github.com/NVlabs/stylegan3.git "$NV_REPO"
-    echo
-fi
-
-# --- 3. convert to safetensors ----------------------------------------------
+# --- 2. convert to safetensors via bronze -----------------------------------
 if [ "$FORCE" -eq 0 ] && [ -s "$OUT" ]; then
     echo "==> model.safetensors  (cached, skipping conversion)"
 else
+    BRONZE="${BRONZE_BIN:-$(command -v bronze || echo "$REPO_ROOT/../bronze/build/src/cli/bronze")}"
+    if [ ! -x "$BRONZE" ]; then
+        echo "error: bronze CLI not found at '$BRONZE' (build ../bronze or set BRONZE_BIN)" >&2
+        exit 1
+    fi
     echo "==> converting pickle -> safetensors"
-    python "$SCRIPT_DIR/convert-stylegan3.py" "$PKL_PATH" "$OUT" --repo "$NV_REPO"
+    "$BRONZE" run "$SCRIPT_DIR/convert-stylegan3.js" -- "$PKL_PATH" "$OUT"
 fi
 
 echo

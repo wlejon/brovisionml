@@ -6,9 +6,9 @@
 //
 // Golden parity part: gated on the converted checkpoint
 // (weights/stylegan3-r-ffhqu-256/model.safetensors, via
-// scripts/convert-stylegan3.py) and a golden dump
+// scripts/convert-stylegan3.js) and a golden dump
 // (weights/stylegan3-r-ffhqu-256/golden/golden_stylegan3.bin, produced
-// out-of-repo by scripts/dump-stylegan3-golden.py — never committed). Skips
+// out-of-repo — never committed). Skips
 // cleanly when either is absent. Replays the golden's exact latent z and mapped
 // w+, and compares:
 //   Gate 1 (mapping):   g.map(z, psi) vs the golden w+.
@@ -51,7 +51,7 @@ using brovisionml::stylegan3::Config;
 using brovisionml::stylegan3::Generator;
 using brotensor::Tensor;
 
-// Golden format BVMLSG31 — see scripts/dump-stylegan3-golden.py.
+// Golden format BVMLSG31 (generated out-of-repo).
 struct Golden {
     int   z_dim = 0, num_ws = 0, w_dim = 0, channels = 0, height = 0, width = 0;
     float trunc = 1.0f;

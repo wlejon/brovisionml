@@ -24,7 +24,7 @@ void Generator::load(const std::string& dir) {
 
 void Generator::load_file(const std::string& path) {
     // One converted checkpoint carries both the `mapping.` and `synthesis.`
-    // tensor namespaces (see scripts/convert-stylegan3.py).
+    // tensor namespaces (see scripts/convert-stylegan3.js).
     st::File f = st::File::open(path);
     mapping_.load(&f, "mapping");
     synthesis_.load(&f, "synthesis");

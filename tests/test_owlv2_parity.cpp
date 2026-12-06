@@ -1,5 +1,5 @@
 // OWLv2 parity against transformers' Owlv2ForObjectDetection
-// (tests/ref/gen_owlv2_fixture.py -> tests/fixtures/owlv2.bin), on the CPU and
+// (out-of-repo fixture -> tests/fixtures/owlv2.bin), on the CPU and
 // on the default GPU when there is one.
 //
 // Weights: the HF release google/owlv2-base-patch16-ensemble as-is
@@ -218,7 +218,7 @@ int main() {
     const fs::path dir = env ? fs::path(env) : fs::path(BROVISIONML_DATA_DIR) / "owlv2";
     const fs::path fixture = fs::path(BROVISIONML_FIXTURE_DIR) / "owlv2.bin";
     if (!fs::exists(dir / "model.safetensors") || !fs::exists(fixture)) {
-        std::printf("SKIP owlv2 parity: need %s and %s (tests/ref/gen_owlv2_fixture.py)\n",
+        std::printf("SKIP owlv2 parity: need %s and %s\n",
                     (dir / "model.safetensors").string().c_str(), fixture.string().c_str());
         return 0;
     }

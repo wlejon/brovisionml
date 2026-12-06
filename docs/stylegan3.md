@@ -103,16 +103,15 @@ Mapping and inversion stay FP32. See [performance.md](performance.md).
 
 ## Weights
 
-StyleGAN3 ships as NVlabs Python *pickles*, so there is a one-time
-conversion step — the only model with an in-repo converter, because
-unpickling needs the NVlabs repo on `PYTHONPATH`:
+StyleGAN3 ships as NVlabs PyTorch *pickles*, so there is a one-time
+conversion step using the in-repo Bronze JS converter (no Python, PyTorch, or
+`NVlabs/stylegan3` clone needed):
 
 ```bash
 scripts/download-stylegan3.sh stylegan3-r-ffhqu-256   # download + convert
 # or by hand:
-python scripts/convert-stylegan3.py stylegan3-r-afhqv2-512x512.pkl \
-    weights/stylegan3-r-afhqv2-512/model.safetensors \
-    --repo /path/to/NVlabs/stylegan3
+bronze run scripts/convert-stylegan3.js -- stylegan3-r-afhqv2-512x512.pkl \
+    weights/stylegan3-r-afhqv2-512/model.safetensors
 ```
 
 The converter flattens the EMA generator's `state_dict` into FP32
@@ -127,9 +126,9 @@ them. Available variants: `stylegan3-{r,t}-ffhqu-256`, `-afhqv2-512`,
 
 `tests/test_stylegan3_parity.cpp` always validates the config-R / config-T
 channel schedules structurally (layer names and channel tapers match the
-released presets). With a converted checkpoint plus a golden
-(`scripts/dump-stylegan3-golden.py`, which replays a fixed latent through
-the NVlabs generator in FP32) it gates numerically: mapping mean-abs <
+released presets). With a converted checkpoint plus an out-of-repo golden
+(`golden_stylegan3.bin`, replaying a fixed latent through the NVlabs generator
+in FP32) it gates numerically: mapping mean-abs <
 5e-4, synthesis mean < 5e-3 / max < 5e-2 — tolerances that hold for the
 CUDA FP16 fast path too (measured max ~2.4e-2). GPU gates run on CUDA or
 Metal; the CPU gate runs at ≤256² only.

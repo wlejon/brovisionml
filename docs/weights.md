@@ -53,13 +53,13 @@ loaders read the safetensors directly.
 
 ## StyleGAN3: the in-repo converter
 
-StyleGAN3 is the one model with a committed conversion script, because the
-NVlabs pickles need the NVlabs repo on `PYTHONPATH` to unpickle at all:
+StyleGAN3 is the one model with a committed conversion script, written in
+Bronze JS (`scripts/convert-stylegan3.js`) with a self-contained data-only
+Pickle VM (no Python, PyTorch, or `NVlabs/stylegan3` clone needed):
 
 ```bash
-python scripts/convert-stylegan3.py stylegan3-r-afhqv2-512x512.pkl \
-    weights/stylegan3-r-afhqv2-512/model.safetensors \
-    --repo /path/to/NVlabs/stylegan3
+bronze run scripts/convert-stylegan3.js -- stylegan3-r-afhqv2-512x512.pkl \
+    weights/stylegan3-r-afhqv2-512/model.safetensors
 ```
 
 It flattens the EMA generator's `state_dict` into FP32 safetensors with the
@@ -71,10 +71,8 @@ conversion in one step.
 ## Golden parity dumps
 
 Models are validated against golden dumps of the reference (HF / upstream
-PyTorch) implementations. The goldens are generated **out-of-repo** — like
-the conversions, no Python is committed for them except
-`scripts/dump-stylegan3-golden.py` (which shares the NVlabs-unpickle
-machinery with the converter) — and are never committed; they live next to
+PyTorch) implementations. The goldens are generated **out-of-repo** (no Python
+is committed in this repo) and are never committed; they live next to
 the weights (e.g. `weights/<model>/golden/`). Tests that need real
 checkpoints or goldens look under `weights/` and **skip cleanly when absent**,
 so a fresh clone builds and passes ctest with no downloads.

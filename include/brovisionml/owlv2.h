@@ -34,7 +34,7 @@
 // precision (FP16 GEMMs and flash attention, FP32 residual stream and
 // LayerNorms; the DINOv2 pattern); the text tower and the heads stay FP32.
 // The CPU path is all FP32 and is the parity reference
-// (tests/ref/gen_owlv2_fixture.py, tests/test_owlv2_parity.cpp).
+// (out-of-repo fixture, tests/test_owlv2_parity.cpp).
 
 #include "brotensor/tensor.h"
 

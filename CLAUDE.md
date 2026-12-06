@@ -100,10 +100,9 @@ When adding a new model family: header in `include/brovisionml/`, impl in
 
 ## Conventions
 
-- **C++20, pure C++.** The only Python is reference-fixture generators
-  (`tests/ref/gen_*.py`, gitignored output) and weight converters
-  (`scripts/convert-*.py`); nothing at build or run time. Otherwise shell or
-  C++ only.
+- **C++20, pure C++.** Zero Python in this repo — weight conversion
+  (`scripts/convert-stylegan3.js`) runs via Bronze JS; everything else is
+  pure C++ or shell.
 - **GPU paths go through brotensor ops** for everything except DSINE's
   surface-normal domain ops (RayReLU + AngMF propagate) and DPT's fused bicubic
   preprocess, which live in `src/gpu_mir_ops.{h,cpp}` as single-source Brass MIR

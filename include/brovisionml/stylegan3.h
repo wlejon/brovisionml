@@ -8,7 +8,7 @@
 // z -> w+ -> RGB generator.
 //
 // Mirrors NVlabs/stylegan3 `training/networks_stylegan3.py` so a converted
-// checkpoint (see scripts/convert-stylegan3.py — pickle -> safetensors)
+// checkpoint (see scripts/convert-stylegan3.js — pickle -> safetensors)
 // reproduces the reference numerics. The synthesis path's per-layer low-pass
 // filters are *designed* here (Kaiser/firwin + the radial jinc variant), not
 // read from the checkpoint, exactly as the reference designs them at __init__.
@@ -396,7 +396,7 @@ private:
 // ─── Generator ───────────────────────────────────────────────────────────────
 //
 // The StyleGAN3-R generator facade: mapping + synthesis loaded from one
-// converted safetensors checkpoint (scripts/convert-stylegan3.py). Exposes the
+// converted safetensors checkpoint (scripts/convert-stylegan3.js). Exposes the
 // pieces a lab needs — z -> W+ (map), W+ -> raw image (synthesize), and the
 // one-shot z -> 8-bit RGB (generate) — so latent-space editing and (later)
 // inversion / adapter training can be driven a step at a time.

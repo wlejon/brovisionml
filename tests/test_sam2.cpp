@@ -1,6 +1,6 @@
 // SAM 2.1 parity against the original facebookresearch/sam2 package.
 //
-// tests/ref/gen_sam2_fixture.py writes tests/fixtures/sam2_base_plus.bin (a
+// An out-of-repo fixture at tests/fixtures/sam2_base_plus.bin (a
 // safetensors file, gitignored): a synthetic four-frame scene, the reference
 // preprocessing and encoder features of frame 0, image-predictor outputs for
 // a click / a box / two clicks, and a tracking run (click on frame 0,
@@ -271,7 +271,7 @@ int run() {
         return failures ? 1 : 0;
     }
     if (!std::filesystem::exists(fixture)) {
-        std::printf("SKIP: no fixture %s (run tests/ref/gen_sam2_fixture.py)\n", fixture.c_str());
+        std::printf("SKIP: no fixture %s\n", fixture.c_str());
         return failures ? 1 : 0;
     }
     {

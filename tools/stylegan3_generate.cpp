@@ -1,6 +1,6 @@
 // stylegan3_generate — minimal StyleGAN3-R command-line driver.
 //
-// Loads a converted StyleGAN3-R checkpoint (scripts/convert-stylegan3.py),
+// Loads a converted StyleGAN3-R checkpoint (scripts/convert-stylegan3.js),
 // samples a latent z from a seed, and writes the generated RGB image as a PNG.
 //
 //   stylegan3_generate <checkpoint-dir-or-file> [options]
