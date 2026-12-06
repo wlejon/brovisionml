@@ -1,5 +1,7 @@
 #include "host_vision_internal.h"
 
+#include <brotensor/api.h>
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -49,6 +51,8 @@ static Value runDepthEstimator(DepthEstimatorWrapper* w, std::span<const Value> 
     }
 
     const bool invert = args.size() > 1 && optBool(args[1], "invert", false);
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
 
     ImageInput input;
     std::string err;
@@ -58,14 +62,33 @@ static Value runDepthEstimator(DepthEstimatorWrapper* w, std::span<const Value> 
 
     int width = input.width, height = input.height;
     std::vector<float> depth;
+    brotensor::Tensor devTensor;
     try {
         brotensor::DeviceScope scope(w->device);
-        auto dm = w->estimator->estimate(input);
-        depth = std::move(dm.depth);
-        width = dm.width;
-        height = dm.height;
+        if (outMode == VisionOutputMode::Host) {
+            auto dm = w->estimator->estimate(input);
+            depth = std::move(dm.depth);
+            width = dm.width;
+            height = dm.height;
+        } else {
+            devTensor = w->estimator->estimate_tensor(input);
+            height = devTensor.rows;
+            width = devTensor.cols;
+            if (outMode == VisionOutputMode::Both) {
+                depth = devTensor.to_host_vector();
+            }
+        }
     } catch (const std::exception& e) {
         return ev::throwError(std::string("DepthEstimator estimate failed: ") + e.what());
+    }
+
+    if (outMode == VisionOutputMode::Tensor) {
+        ObjectBuilder res;
+        res.set("width", static_cast<double>(width));
+        res.set("height", static_cast<double>(height));
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
+        return res.build();
     }
 
     float minV = 0.0f, maxV = 1.0f;
@@ -94,6 +117,10 @@ static Value runDepthEstimator(DepthEstimatorWrapper* w, std::span<const Value> 
     }
     res.set("min", static_cast<double>(minV));
     res.set("max", static_cast<double>(maxV));
+    if (outMode == VisionOutputMode::Both) {
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
+    }
     return res.build();
 }
 
@@ -145,6 +172,9 @@ static Value runNormalEstimator(NormalEstimatorWrapper* w, std::span<const Value
         }
     }
 
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+
     ImageInput input;
     std::string err;
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
@@ -153,16 +183,37 @@ static Value runNormalEstimator(NormalEstimatorWrapper* w, std::span<const Value
 
     int width = input.width, height = input.height;
     std::vector<float> normals;
+    brotensor::Tensor devTensor;
     try {
         brotensor::DeviceScope scope(w->device);
-        auto nm = hasIntrinsics
-                      ? w->estimator->estimate(input, fx, fy, cx, cy)
-                      : w->estimator->estimate(input);
-        normals = std::move(nm.normals);
-        width = nm.width;
-        height = nm.height;
+        if (outMode == VisionOutputMode::Host) {
+            auto nm = hasIntrinsics
+                          ? w->estimator->estimate(input, fx, fy, cx, cy)
+                          : w->estimator->estimate(input);
+            normals = std::move(nm.normals);
+            width = nm.width;
+            height = nm.height;
+        } else {
+            devTensor = hasIntrinsics
+                            ? w->estimator->estimate_tensor(input, fx, fy, cx, cy)
+                            : w->estimator->estimate_tensor(input);
+            if (outMode == VisionOutputMode::Both) {
+                normals = devTensor.to_host_vector();
+            }
+        }
     } catch (const std::exception& e) {
         return ev::throwError(std::string("NormalEstimator estimate failed: ") + e.what());
+    }
+
+    if (outMode == VisionOutputMode::Tensor) {
+        ObjectBuilder res;
+        res.set("width", static_cast<double>(width));
+        res.set("height", static_cast<double>(height));
+        res.set("channels", 3.0);
+        res.set("layout", "nchw");
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
+        return res.build();
     }
 
     ObjectBuilder res;
@@ -171,6 +222,10 @@ static Value runNormalEstimator(NormalEstimatorWrapper* w, std::span<const Value
     ev::Persistent norm(makeFloat32Array(normals.data(), normals.size()));
     res.set("normals", norm.get());
     res.set("normal", norm.get());   // second name for the same plane
+    if (outMode == VisionOutputMode::Both) {
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
+    }
     return res.build();
 }
 

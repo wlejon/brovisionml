@@ -292,6 +292,43 @@ int main() {
         return "OK";
     )JS"));
 
+    // Verify parseVisionOutputMode and end-to-end { output: 'tensor' | 'both' } when local weights exist.
+    {
+        auto evalOpt = [](const char* expr) -> brovisionml::api::VisionOutputMode {
+            ev::CallResult r = bronze::eval::evalScript(std::string("(") + expr + ")");
+            return brovisionml::api::parseVisionOutputMode(r.value);
+        };
+        if (evalOpt("{}") != brovisionml::api::VisionOutputMode::Host ||
+            evalOpt("{ output: 'host' }") != brovisionml::api::VisionOutputMode::Host ||
+            evalOpt("{ output: 'tensor' }") != brovisionml::api::VisionOutputMode::Tensor ||
+            evalOpt("{ output: 'both' }") != brovisionml::api::VisionOutputMode::Both ||
+            evalOpt("{ keepTensor: true }") != brovisionml::api::VisionOutputMode::Both ||
+            evalOpt("{ output: 'tensor', keepTensor: true }") != brovisionml::api::VisionOutputMode::Tensor) {
+            std::printf("FAIL [parseVisionOutputMode]\n");
+            ++g_failures;
+        } else {
+            std::printf("PASS [parseVisionOutputMode]\n");
+        }
+    }
+
+    if (std::filesystem::exists("/home/j/projects/brovisionml/weights/Depth-Anything-V2-Small/model.safetensors")) {
+        runJs("DepthEstimator { output: 'tensor' | 'both' } returns device GpuTensor", block(R"JS(
+            const est = V.loadDepth("/home/j/projects/brovisionml/weights/Depth-Anything-V2-Small", { variant: "small" });
+            const tOnly = est.estimate({ tensor: __testU8Tensor, width: 4, height: 4 }, { output: "tensor" });
+            if (tOnly.width !== 4 || tOnly.height !== 4) return "bad dims";
+            if (tOnly.depth !== undefined || tOnly.gray !== undefined) return "tensor mode leaked host arrays";
+            if (!tOnly.tensor || tOnly.tensor.rows !== 4 || tOnly.tensor.cols !== 4) return "bad tensor shape";
+            const both = est.estimate({ tensor: __testU8Tensor, width: 4, height: 4 }, { output: "both" });
+            if (!both.depth || both.depth.length !== 16) return "both mode missing depth";
+            if (!both.tensor || both.tensor.rows !== 4 || both.tensor.cols !== 4) return "both mode missing tensor";
+            const fromT = tOnly.tensor.download();
+            for (let i = 0; i < 16; ++i) {
+                if (Math.abs(fromT[i] - both.depth[i]) > 1e-4) return "tensor/host mismatch at " + i;
+            }
+            return "OK";
+        )JS"));
+    }
+
     if (g_failures > 0) {
         std::printf("FAILED: %d check(s) failed\n", g_failures);
         return 1;

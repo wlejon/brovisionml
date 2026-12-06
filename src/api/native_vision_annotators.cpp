@@ -13,6 +13,8 @@
 
 #include "host_vision_internal.h"
 
+#include <brotensor/api.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <span>
@@ -43,7 +45,8 @@ std::vector<uint8_t> toBytes(const std::vector<float>& unit) {
 // A scalar-plane result carrying both key spellings: `floatKey` as the FP32
 // plane, `byteKey` as the same plane in bytes.
 Value scalarPlaneResult(int w, int h, const std::vector<float>& plane,
-                        const char* floatKey, const char* byteKey) {
+                        const char* floatKey, const char* byteKey,
+                        brotensor::Tensor* extraTensor = nullptr) {
     const std::vector<uint8_t> bytes = toBytes(plane);
     ObjectBuilder res;
     res.set("width", static_cast<double>(w));
@@ -56,6 +59,19 @@ Value scalarPlaneResult(int w, int h, const std::vector<float>& plane,
         ev::Persistent b(makeUint8Array(bytes.data(), bytes.size()));
         res.set(byteKey, b.get());
     }
+    if (extraTensor && !extraTensor->empty()) {
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(*extraTensor)));
+        res.set("tensor", tv.get());
+    }
+    return res.build();
+}
+
+Value tensorOnlyPlaneResult(int w, int h, brotensor::Tensor tensor) {
+    ObjectBuilder res;
+    res.set("width", static_cast<double>(w));
+    res.set("height", static_cast<double>(h));
+    ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(tensor)));
+    res.set("tensor", tv.get());
     return res.build();
 }
 
@@ -71,6 +87,9 @@ Value runHedDetect(HedWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Hed.detect: image argument required");
     }
 
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+
     ImageInput input;
     std::string err;
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
@@ -78,8 +97,17 @@ Value runHedDetect(HedWrapper* w, std::span<const Value> args) {
     }
     try {
         brotensor::DeviceScope scope(w->device);
-        auto em = w->detector->detect(input);
-        return scalarPlaneResult(em.width, em.height, em.edge, "edge", "edges");
+        if (outMode == VisionOutputMode::Host) {
+            auto em = w->detector->detect(input);
+            return scalarPlaneResult(em.width, em.height, em.edge, "edge", "edges");
+        }
+        brotensor::Tensor devTensor = w->detector->detect_tensor(input);
+        const int outW = devTensor.cols, outH = devTensor.rows;
+        if (outMode == VisionOutputMode::Tensor) {
+            return tensorOnlyPlaneResult(outW, outH, std::move(devTensor));
+        }
+        std::vector<float> plane = devTensor.to_host_vector();
+        return scalarPlaneResult(outW, outH, plane, "edge", "edges", &devTensor);
     } catch (const std::exception& e) {
         return ev::throwError(std::string("HED detect failed: ") + e.what());
     }
@@ -101,6 +129,9 @@ Value runLineartDetect(LineartWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Lineart.detect: image argument required");
     }
 
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+
     ImageInput input;
     std::string err;
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
@@ -108,8 +139,17 @@ Value runLineartDetect(LineartWrapper* w, std::span<const Value> args) {
     }
     try {
         brotensor::DeviceScope scope(w->device);
-        auto lm = w->detector->detect(input);
-        return scalarPlaneResult(lm.width, lm.height, lm.line, "line", "lines");
+        if (outMode == VisionOutputMode::Host) {
+            auto lm = w->detector->detect(input);
+            return scalarPlaneResult(lm.width, lm.height, lm.line, "line", "lines");
+        }
+        brotensor::Tensor devTensor = w->detector->detect_tensor(input);
+        const int outW = devTensor.cols, outH = devTensor.rows;
+        if (outMode == VisionOutputMode::Tensor) {
+            return tensorOnlyPlaneResult(outW, outH, std::move(devTensor));
+        }
+        std::vector<float> plane = devTensor.to_host_vector();
+        return scalarPlaneResult(outW, outH, plane, "line", "lines", &devTensor);
     } catch (const std::exception& e) {
         return ev::throwError(std::string("Lineart detect failed: ") + e.what());
     }
@@ -229,21 +269,50 @@ Value runSegformerDetect(SegformerWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Segformer.detect: image argument required");
     }
 
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+
     ImageInput input;
     std::string err;
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Segformer.detect: ") + err);
     }
     std::vector<uint8_t> classes;
+    brotensor::Tensor devTensor;
     int outW = input.width, outH = input.height;
     try {
         brotensor::DeviceScope scope(w->device);
-        auto sm = w->detector->detect(input);
-        classes = std::move(sm.classes);
-        outW = sm.width;
-        outH = sm.height;
+        if (outMode == VisionOutputMode::Host) {
+            auto sm = w->detector->detect(input);
+            classes = std::move(sm.classes);
+            outW = sm.width;
+            outH = sm.height;
+        } else {
+            devTensor = w->detector->detect_tensor(input);
+            outH = devTensor.rows;
+            outW = devTensor.cols;
+            if (outMode == VisionOutputMode::Both) {
+                brotensor::Tensor host = (devTensor.device == brotensor::Device::CPU)
+                                             ? devTensor
+                                             : devTensor.to(brotensor::Device::CPU);
+                const int32_t* ip = static_cast<const int32_t*>(host.host_raw());
+                const size_t hw = static_cast<size_t>(outW) * static_cast<size_t>(outH);
+                classes.resize(hw);
+                for (size_t i = 0; i < hw; ++i) classes[i] = static_cast<uint8_t>(ip[i]);
+            }
+        }
     } catch (const std::exception& e) {
         return ev::throwError(std::string("Segformer detect failed: ") + e.what());
+    }
+
+    if (outMode == VisionOutputMode::Tensor) {
+        ObjectBuilder res;
+        res.set("width", static_cast<double>(outW));
+        res.set("height", static_cast<double>(outH));
+        res.set("numClasses", 150.0);
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
+        return res.build();
     }
 
     std::vector<int32_t> asI32(classes.begin(), classes.end());
@@ -259,6 +328,10 @@ Value runSegformerDetect(SegformerWrapper* w, std::span<const Value> args) {
         // `segments`: the same class ids as Int32.
         ev::Persistent s(makeInt32Array(asI32.data(), asI32.size()));
         res.set("segments", s.get());
+    }
+    if (outMode == VisionOutputMode::Both) {
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
     }
     return res.build();
 }

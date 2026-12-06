@@ -239,15 +239,15 @@ brotensor::Device LineartDetector::device() const { return impl_->device; }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 
-LineMap LineartDetector::run(const PreprocessedImage& pp) const {
+brotensor::Tensor LineartDetector::run_tensor(const PreprocessedImage& pp) const {
     const Impl& m = *impl_;
     if (!m.loaded) fail("detect() called before load()");
 
     int H = pp.transform.proc_h;
     int W = pp.transform.proc_w;
 
-    Tensor x = (m.device == brotensor::Device::CPU) ? pp.pixels
-                                                     : pp.pixels.to(m.device);
+    Tensor x = (pp.pixels.device == m.device) ? pp.pixels
+                                              : pp.pixels.to(m.device);
     if (m.fp16) {
         Tensor h;
         brotensor::cast(x, h, brotensor::Dtype::FP16);
@@ -318,25 +318,32 @@ LineMap LineartDetector::run(const PreprocessedImage& pp) const {
     }
     (void)procH; (void)procW;
 
-    // Widen back to FP32 and pull to host.
+    // Widen back to FP32 and apply optional invert on device.
     if (line.dtype != brotensor::Dtype::FP32) {
         Tensor f;
         brotensor::cast(line, f, brotensor::Dtype::FP32);
         line = std::move(f);
     }
+    if (cfg_.invert) {
+        brotensor::scale_inplace(line, -1.0f);
+        brotensor::add_scalar_inplace(line, 1.0f);
+    }
+    line.rows = H;
+    line.cols = W;
+    return line;
+}
+
+LineMap LineartDetector::run(const PreprocessedImage& pp) const {
+    Tensor line = run_tensor(pp);
     Tensor host = (line.device == brotensor::Device::CPU)
                       ? line
                       : line.to(brotensor::Device::CPU);
     LineMap out;
-    out.width  = W;
-    out.height = H;
+    out.width  = line.cols;
+    out.height = line.rows;
     const float* p = host.host_f32();
-    const std::size_t n = static_cast<std::size_t>(H) * W;
-    out.line.resize(n);
-    if (cfg_.invert)
-        for (std::size_t i = 0; i < n; ++i) out.line[i] = 1.0f - p[i];
-    else
-        out.line.assign(p, p + n);
+    const std::size_t n = static_cast<std::size_t>(out.height) * out.width;
+    out.line.assign(p, p + n);
     return out;
 }
 
@@ -377,6 +384,19 @@ LineMap LineartDetector::detect(const ImageInput& img) const {
     std::vector<uint8_t> rgba;
     extract_rgba8_host(img, rgba);
     return detect(rgba.data(), img.width, img.height, 4);
+}
+
+brotensor::Tensor LineartDetector::detect_tensor(const ImageInput& img) const {
+    std::vector<tiling::TileRect> tiles = tiling::plan_tiles(img.width, img.height, cfg_.tile);
+    if (tiles.empty()) {
+        PreprocessedImage pp = img.is_tensor()
+                                   ? gpu_preproc::preprocess_lineart(img, device(), cfg_.detect_resolution)
+                                   : preprocess(img.host_pixels, img.width, img.height, img.channels,
+                                                cfg_.detect_resolution);
+        return run_tensor(pp);
+    }
+    LineMap host = detect(img);
+    return brotensor::Tensor::from_host_on(device(), host.line.data(), host.height, host.width);
 }
 
 }  // namespace brovisionml::lineart

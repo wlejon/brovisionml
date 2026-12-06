@@ -53,6 +53,18 @@ struct Segmentation {
     int best() const;
 };
 
+// Device-resident segmentation result: `logits` has shape (num, height*width)
+// FP32 on Sam::device() with zero D2H download.
+struct DeviceSegmentation {
+    brotensor::Tensor  logits;   // (num, height * width) FP32 on device()
+    std::vector<float> iou;      // num
+    int num    = 0;
+    int height = 0;
+    int width  = 0;
+
+    int best() const;
+};
+
 // Binary segmentation result for bulk mask generation: masks arrive already
 // thresholded (logit > 0) as 0/1 bytes, with the stability score — the
 // fraction of the (logit > +offset) area retained at (logit > -offset),
@@ -103,6 +115,11 @@ public:
                          const std::vector<int>& labels,
                          const std::vector<std::array<float, 4>>& boxes,
                          bool multimask_output = true) const;
+
+    DeviceSegmentation segment_tensor(const std::vector<std::array<float, 2>>& points,
+                                      const std::vector<int>& labels,
+                                      const std::vector<std::array<float, 4>>& boxes,
+                                      bool multimask_output = true) const;
 
     // Batched single-point segmentation: each entry of `points` is its own
     // prompt — one foreground click, no box — and all are decoded together in a

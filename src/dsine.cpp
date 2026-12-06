@@ -1,6 +1,7 @@
 #include "brovisionml/dsine.h"
 #include "gpu_image_preprocess.h"
 
+#include "brotensor/ops.h"
 #include "brotensor/tensor.h"
 
 #include "broimage/geometric.h"
@@ -78,14 +79,12 @@ void NormalEstimator::to(brotensor::Device dev) {
 
 // ─── Estimate ─────────────────────────────────────────────────────────────────
 
-NormalMap NormalEstimator::run(const PreprocessedImage& pp) const {
+brotensor::Tensor NormalEstimator::run_tensor(const PreprocessedImage& pp) const {
     const int padH = pp.transform.pad_h;
     const int padW = pp.transform.pad_w;
 
-    // Upload the host-preprocessed pixels to the active device, then run
-    // encoder -> decoder -> refiner on-device (CPU FP32 or CUDA FP32).
     detail::profile_mark(device_, nullptr);
-    brotensor::Tensor px = (device_ == brotensor::Device::CPU)
+    brotensor::Tensor px = (pp.pixels.device == device_)
                                ? pp.pixels
                                : pp.pixels.to(device_);
     EncoderTaps taps = encoder_.forward(px, padH, padW);
@@ -95,6 +94,13 @@ NormalMap NormalEstimator::run(const PreprocessedImage& pp) const {
     brotensor::Tensor normals =
         refiner_.forward(dout, pp.intrins, padH, padW, pp.transform);
     detail::profile_mark(device_, "refine");
+    normals.rows = 3;
+    normals.cols = pp.transform.orig_h * pp.transform.orig_w;
+    return normals;
+}
+
+NormalMap NormalEstimator::run(const PreprocessedImage& pp) const {
+    brotensor::Tensor normals = run_tensor(pp);
 
     // Pull the final normal map back to the host for the caller.
     brotensor::Tensor host = (normals.device == brotensor::Device::CPU)
@@ -219,6 +225,67 @@ NormalMap NormalEstimator::estimate(const ImageInput& img,
         return full;
     }
     return out;
+}
+
+brotensor::Tensor NormalEstimator::estimate_tensor(const ImageInput& img) const {
+    int rw = img.width, rh = img.height;
+    PreprocessedImage pp;
+    if (img.is_tensor()) {
+        pp = gpu_preproc::preprocess_dsine(img, device_, cfg_.fov_deg, cfg_.max_resolution, rw, rh);
+    } else if (cfg_.max_resolution > 0 && std::max(img.width, img.height) > cfg_.max_resolution) {
+        capped_dims(img.width, img.height, cfg_.max_resolution, rw, rh);
+        std::vector<uint8_t> small(static_cast<std::size_t>(rw) * rh * img.channels);
+        broimage::resize_hwc_u8(img.host_pixels, img.width, img.height, img.channels,
+                                small.data(), rw, rh, broimage::Filter::Area);
+        pp = preprocess(small.data(), rw, rh, img.channels, cfg_.fov_deg);
+    } else {
+        pp = preprocess(img.host_pixels, img.width, img.height, img.channels, cfg_.fov_deg);
+    }
+    brotensor::Tensor normals = run_tensor(pp);
+    if (rw != img.width || rh != img.height) {
+        brotensor::Tensor flat = brotensor::Tensor::view(normals.device, normals.data, 1, 3 * rh * rw);
+        brotensor::Tensor up;
+        brotensor::interp2d_forward(flat, /*N=*/1, /*C=*/3, rh, rw, img.height, img.width, /*bilinear=*/1, up);
+        brotensor::l2_normalize_nchw_forward(up, /*N=*/1, /*C=*/3, img.height, img.width, 1e-12f, up);
+        up.rows = 3;
+        up.cols = img.height * img.width;
+        return up;
+    }
+    return normals;
+}
+
+brotensor::Tensor NormalEstimator::estimate_tensor(const ImageInput& img,
+                                                   float fx, float fy, float cx, float cy) const {
+    int rw = img.width, rh = img.height;
+    PreprocessedImage pp;
+    if (img.is_tensor()) {
+        pp = gpu_preproc::preprocess_dsine(img, device_, cfg_.fov_deg, cfg_.max_resolution, rw, rh);
+    } else if (cfg_.max_resolution > 0 && std::max(img.width, img.height) > cfg_.max_resolution) {
+        capped_dims(img.width, img.height, cfg_.max_resolution, rw, rh);
+        std::vector<uint8_t> small(static_cast<std::size_t>(rw) * rh * img.channels);
+        broimage::resize_hwc_u8(img.host_pixels, img.width, img.height, img.channels,
+                                small.data(), rw, rh, broimage::Filter::Area);
+        pp = preprocess(small.data(), rw, rh, img.channels, cfg_.fov_deg);
+    } else {
+        pp = preprocess(img.host_pixels, img.width, img.height, img.channels, cfg_.fov_deg);
+    }
+    const float sx = static_cast<float>(rw) / static_cast<float>(img.width);
+    const float sy = static_cast<float>(rh) / static_cast<float>(img.height);
+    pp.intrins.fx = fx * sx;
+    pp.intrins.fy = fy * sy;
+    pp.intrins.cx = cx * sx + static_cast<float>(pp.transform.pad_l);
+    pp.intrins.cy = cy * sy + static_cast<float>(pp.transform.pad_t);
+    brotensor::Tensor normals = run_tensor(pp);
+    if (rw != img.width || rh != img.height) {
+        brotensor::Tensor flat = brotensor::Tensor::view(normals.device, normals.data, 1, 3 * rh * rw);
+        brotensor::Tensor up;
+        brotensor::interp2d_forward(flat, /*N=*/1, /*C=*/3, rh, rw, img.height, img.width, /*bilinear=*/1, up);
+        brotensor::l2_normalize_nchw_forward(up, /*N=*/1, /*C=*/3, img.height, img.width, 1e-12f, up);
+        up.rows = 3;
+        up.cols = img.height * img.width;
+        return up;
+    }
+    return normals;
 }
 
 }  // namespace brovisionml::dsine

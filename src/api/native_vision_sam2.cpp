@@ -14,6 +14,8 @@
 
 #include "host_vision_internal.h"
 
+#include <brotensor/api.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -225,6 +227,7 @@ Value sam2SegmentFn(Value thisVal, std::span<const Value> args) {
     if (!readSam2Prompt(args.empty() ? ev::undefined() : args[0], prompt, err))
         return ev::throwTypeError("segment: " + err);
     const bool multimask = optBool(args[0], "multimask", true);
+    const VisionOutputMode outMode = parseVisionOutputMode(args[0]);
     std::vector<float> maskInput;
     {
         ev::Persistent mv(ev::getProperty(args[0], "maskInput"));
@@ -236,9 +239,57 @@ Value sam2SegmentFn(Value thisVal, std::span<const Value> args) {
     if (!w->sam->has_image()) return ev::throwError("segment: call setImage() before segment()");
     try {
         brotensor::DeviceScope scope(w->device);
-        std::vector<float> low;
-        auto seg = sam2Segment(*w->sam, prompt, multimask, maskInput.empty() ? nullptr : &maskInput, low);
-        return buildSam2Segmentation(seg, low);
+        if (outMode == VisionOutputMode::Host) {
+            std::vector<float> low;
+            auto seg = sam2Segment(*w->sam, prompt, multimask, maskInput.empty() ? nullptr : &maskInput, low);
+            return buildSam2Segmentation(seg, low);
+        }
+        brotensor::Tensor mi;
+        if (!maskInput.empty()) {
+            const int ms = w->sam->config().mask_size();
+            if (static_cast<int>(maskInput.size()) != ms * ms)
+                throw std::runtime_error("maskInput must hold 256*256 low-res logits");
+            mi = brotensor::Tensor::from_host(maskInput.data(), 1, ms * ms).to(w->sam->device());
+        }
+        auto dseg = w->sam->segment_tensor(prompt, multimask, maskInput.empty() ? nullptr : &mi);
+        if (outMode == VisionOutputMode::Tensor) {
+            ObjectBuilder res;
+            res.set("num", static_cast<double>(dseg.num));
+            res.set("width", static_cast<double>(dseg.width));
+            res.set("height", static_cast<double>(dseg.height));
+            res.set("best", static_cast<double>(dseg.num > 0 ? dseg.best() : 0));
+            res.set("objectScore", static_cast<double>(dseg.object_score));
+            {
+                ev::Persistent ious(hostArrayOf(dseg.iou.size(), [&dseg](size_t i) {
+                    return ev::fromDouble(static_cast<double>(dseg.iou[i]));
+                }));
+                res.set("iou", ious.get());
+                res.set("iouScores", ious.get());
+            }
+            {
+                ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(dseg.logits)));
+                res.set("tensor", tv.get());
+            }
+            {
+                ev::Persistent lv(brotensor::api::createGpuTensorValue(std::move(dseg.low_res)));
+                res.set("lowResTensor", lv.get());
+            }
+            return res.build();
+        }
+        brovisionml::Sam2Segmentation seg;
+        seg.num = dseg.num;
+        seg.width = dseg.width;
+        seg.height = dseg.height;
+        seg.iou = dseg.iou;
+        seg.object_score = dseg.object_score;
+        seg.logits = dseg.logits.to_host_vector();
+        std::vector<float> low = dseg.low_res.to_host_vector();
+        ev::Persistent out(buildSam2Segmentation(seg, low));
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(dseg.logits)));
+        ev::setProperty(out.get(), "tensor", tv.get());
+        ev::Persistent lv(brotensor::api::createGpuTensorValue(std::move(dseg.low_res)));
+        ev::setProperty(out.get(), "lowResTensor", lv.get());
+        return out.get();
     } catch (const std::exception& e) {
         return ev::throwError(std::string("segment failed: ") + e.what());
     }

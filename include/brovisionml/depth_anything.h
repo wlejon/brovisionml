@@ -67,6 +67,9 @@ public:
     // Estimate depth for a host image or device-resident GpuTensor ImageInput.
     DepthMap estimate(const ImageInput& img) const;
 
+    // Device-resident depth estimate: returns (img.height, img.width) FP32 on device() with zero D2H.
+    brotensor::Tensor estimate_tensor(const ImageInput& img) const;
+
 private:
     DepthAnythingConfig cfg_;
     brotensor::Device   device_ = brotensor::Device::CPU;

@@ -110,10 +110,14 @@ public:
     SegMap detect(const uint8_t* rgb, int w, int h, int channels) const;
     SegMap detect(const ImageInput& img) const;
 
+    // Device-resident class ID map: returns (img.height, img.width) INT32 on device().
+    brotensor::Tensor detect_tensor(const ImageInput& img) const;
+
     // Colorize a class map to HxWx3 interleaved RGB via the ADE20K palette.
     static std::vector<uint8_t> colorize(const SegMap& m);
 
 private:
+    brotensor::Tensor detect_tensor_from_device_pixels_(const brotensor::Tensor& px, int w, int h) const;
     SegMap detect_from_device_pixels_(const brotensor::Tensor& px, int w, int h) const;
     // Encoder + decode head on a pre-normalized pixel tensor; returns the
     // logits NCHW (num_labels, grid_h, grid_w) ON THE COMPUTE DEVICE so

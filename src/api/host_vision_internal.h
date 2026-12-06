@@ -251,6 +251,16 @@ bool readImageInput(Value val, std::vector<uint8_t>& rgba, int& w, int& h, std::
 bool readImageOrTensorInput(Value val, ImageInput& out, Value* outTensorKeepAlive,
                             std::string& err, bool allow3chHost = false);
 
+enum class VisionOutputMode : uint8_t {
+    Host = 0,
+    Tensor = 1,
+    Both = 2,
+};
+
+// Parse `opts.output` ("tensor" | "both" | "host") and `opts.keepTensor` (bool).
+// Pass a rooted slot (`args[1]`) or `Persistent::get()`.
+VisionOutputMode parseVisionOutputMode(Value opts);
+
 // Path resolution for the model loaders and the image-by-filename argument
 // (api.h setPathResolver). Every string path a binding hands to brovisionml
 // or to broimage's decoder goes through this first.

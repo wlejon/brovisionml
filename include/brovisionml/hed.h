@@ -91,7 +91,11 @@ public:
     EdgeMap detect(const uint8_t* rgb, int w, int h, int channels) const;
     EdgeMap detect(const ImageInput& img) const;
 
+    // Device-resident edge map: returns (img.height, img.width) FP32 in [0, 1] on device().
+    brotensor::Tensor detect_tensor(const ImageInput& img) const;
+
 private:
+    brotensor::Tensor run_tensor(const PreprocessedImage& pp) const;
     EdgeMap run(const PreprocessedImage& pp) const;
 
     HedConfig cfg_;

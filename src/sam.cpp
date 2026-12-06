@@ -100,15 +100,22 @@ void Sam::set_image(const ImageInput& img) {
 
 // ─── Segment ─────────────────────────────────────────────────────────────────
 
-Segmentation Sam::segment(const std::vector<std::array<float, 2>>& points,
-                          const std::vector<int>& labels,
-                          const std::vector<std::array<float, 4>>& boxes,
-                          bool multimask_output) const {
-    if (!has_image_) fail("segment() called before set_image()");
+int DeviceSegmentation::best() const {
+    int idx = 0;
+    for (int i = 1; i < static_cast<int>(iou.size()); ++i) {
+        if (iou[static_cast<std::size_t>(i)] > iou[static_cast<std::size_t>(idx)]) idx = i;
+    }
+    return idx;
+}
+
+DeviceSegmentation Sam::segment_tensor(const std::vector<std::array<float, 2>>& points,
+                                       const std::vector<int>& labels,
+                                       const std::vector<std::array<float, 4>>& boxes,
+                                       bool multimask_output) const {
+    if (!has_image_) fail("segment_tensor() called before set_image()");
     if (labels.size() != points.size())
         fail("points and labels must have equal length");
 
-    // Map prompts from original-image coords into the model's input space.
     PromptInput in;
     in.labels = labels;
     in.points.reserve(points.size());
@@ -130,16 +137,35 @@ Segmentation Sam::segment(const std::vector<std::array<float, 2>>& points,
                                   emb.sparse, emb.dense, multimask_output);
 
     const int num = dm.num_out;
-    Segmentation seg;
+    DeviceSegmentation seg;
     seg.num    = num;
     seg.height = transform_.orig_h;
     seg.width  = transform_.orig_w;
-    seg.logits = upscale_masks(dm.masks, num, dm.mask_size);
+    seg.logits = upscale_masks_dev(dm.masks, num, dm.mask_size);
+    seg.logits.rows = num;
+    seg.logits.cols = seg.height * seg.width;
 
-    Tensor iou_cpu = dm.iou.to(brotensor::Device::CPU);   // (num,1)
+    Tensor iou_cpu = dm.iou.to(brotensor::Device::CPU);
     const float* iv = iou_cpu.host_f32();
     seg.iou.assign(iv, iv + num);
+    return seg;
+}
 
+Segmentation Sam::segment(const std::vector<std::array<float, 2>>& points,
+                          const std::vector<int>& labels,
+                          const std::vector<std::array<float, 4>>& boxes,
+                          bool multimask_output) const {
+    DeviceSegmentation dseg = segment_tensor(points, labels, boxes, multimask_output);
+    Tensor host = (dseg.logits.device == brotensor::Device::CPU)
+                      ? dseg.logits
+                      : dseg.logits.to(brotensor::Device::CPU);
+    const float* logit = host.host_f32();
+    Segmentation seg;
+    seg.num    = dseg.num;
+    seg.height = dseg.height;
+    seg.width  = dseg.width;
+    seg.logits.assign(logit, logit + static_cast<std::size_t>(dseg.num) * dseg.height * dseg.width);
+    seg.iou = std::move(dseg.iou);
     return seg;
 }
 

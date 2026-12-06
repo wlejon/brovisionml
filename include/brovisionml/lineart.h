@@ -100,7 +100,11 @@ public:
     LineMap detect(const uint8_t* rgb, int w, int h, int channels) const;
     LineMap detect(const ImageInput& img) const;
 
+    // Device-resident line map: returns (img.height, img.width) FP32 in [0, 1] on device().
+    brotensor::Tensor detect_tensor(const ImageInput& img) const;
+
 private:
+    brotensor::Tensor run_tensor(const PreprocessedImage& pp) const;
     LineMap run(const PreprocessedImage& pp) const;
 
     LineartConfig cfg_;

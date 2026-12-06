@@ -597,11 +597,18 @@ SegMap SegformerDetector::detect(const ImageInput& img) const {
     return detect_from_device_pixels_(px, img.width, img.height);
 }
 
-SegMap SegformerDetector::detect_from_device_pixels_(const Tensor& px, int w, int h) const {
-    // HF upsamples the LOGITS (bilinear, align_corners=False) to the input size
-    // and argmaxes there; do the same on the compute device — interp2d over the
-    // (C, gH, gW) logits, per-pixel argmax over channels — and download only
-    // the (h*w) INT32 class map.
+brotensor::Tensor SegformerDetector::detect_tensor(const ImageInput& img) const {
+    Tensor px;
+    if (img.is_tensor()) {
+        px = gpu_preproc::preprocess_segformer(img, impl_->device, cfg_.model_size);
+    } else {
+        PreprocessedImage pp = preprocess(img.host_pixels, img.width, img.height, img.channels, cfg_.model_size);
+        px = (impl_->device == brotensor::Device::CPU) ? pp.pixels : pp.pixels.to(impl_->device);
+    }
+    return detect_tensor_from_device_pixels_(px, img.width, img.height);
+}
+
+brotensor::Tensor SegformerDetector::detect_tensor_from_device_pixels_(const Tensor& px, int w, int h) const {
     int gH = 0, gW = 0;
     Tensor logits_dev = infer_logits_dev_(px, &gH, &gW);
     const int C = impl_->mc.num_labels;
@@ -611,12 +618,16 @@ SegMap SegformerDetector::detect_from_device_pixels_(const Tensor& px, int w, in
                                 /*bilinear=*/1, up);
     Tensor seq;   // (h*w, C): one row per pixel, channels across the row
     brotensor::nchw_to_sequence(up, 1, C, h, w, seq);
-    // (h*w, 1) INT32; ties break to the smaller class id. argmax_rows writes
-    // INT32 only when Idx arrives INT32-typed (any other Idx gets FP32 indices).
     Tensor idx = Tensor::empty_on(seq.device, h * w, 1, brotensor::Dtype::INT32);
     brotensor::argmax_rows(seq, idx);
     detail::profile_mark(impl_->device, "upsample+argmax");
+    idx.rows = h;
+    idx.cols = w;
+    return idx;
+}
 
+SegMap SegformerDetector::detect_from_device_pixels_(const Tensor& px, int w, int h) const {
+    Tensor idx = detect_tensor_from_device_pixels_(px, w, h);
     Tensor idx_host = (idx.device == brotensor::Device::CPU)
                           ? idx : idx.to(brotensor::Device::CPU);
     const int32_t* ip = static_cast<const int32_t*>(idx_host.data);

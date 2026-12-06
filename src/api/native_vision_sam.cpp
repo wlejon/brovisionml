@@ -5,6 +5,8 @@
 
 #include "host_vision_internal.h"
 
+#include <brotensor/api.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -157,6 +159,7 @@ static Value samSegmentDirect(SamWrapper* w, std::span<const Value> args) {
     std::vector<int> labels;
     std::vector<std::array<float, 4>> boxes;
     bool multimask = true;
+    VisionOutputMode outMode = VisionOutputMode::Host;
 
     if (!args.empty() && ev::isObject(args[0])) {
         ev::Persistent opts(args[0]);
@@ -165,6 +168,7 @@ static Value samSegmentDirect(SamWrapper* w, std::span<const Value> args) {
         boxes = readBoxes(ev::getProperty(opts.get(), "boxes"));
         Value mm = ev::getProperty(opts.get(), "multimask");
         if (!ev::isUndefined(mm) && !ev::isNull(mm)) multimask = ev::toBool(mm);
+        outMode = parseVisionOutputMode(opts.get());
     }
     // An explicit labels array wins; otherwise the per-point `label` fields
     // (all 1 when the caller passed bare [x, y] pairs).
@@ -185,8 +189,40 @@ static Value samSegmentDirect(SamWrapper* w, std::span<const Value> args) {
 
     try {
         brotensor::DeviceScope scope(w->device);
-        auto seg = w->sam->segment(points, labels, boxes, multimask);
-        return buildSegmentation(seg);
+        if (outMode == VisionOutputMode::Host) {
+            auto seg = w->sam->segment(points, labels, boxes, multimask);
+            return buildSegmentation(seg);
+        }
+        auto dseg = w->sam->segment_tensor(points, labels, boxes, multimask);
+        if (outMode == VisionOutputMode::Tensor) {
+            ObjectBuilder res;
+            res.set("num", static_cast<double>(dseg.num));
+            res.set("width", static_cast<double>(dseg.width));
+            res.set("height", static_cast<double>(dseg.height));
+            res.set("best", static_cast<double>(dseg.num > 0 ? dseg.best() : 0));
+            {
+                ev::Persistent ious(hostArrayOf(dseg.iou.size(), [&dseg](size_t i) {
+                    return ev::fromDouble(static_cast<double>(dseg.iou[i]));
+                }));
+                res.set("iou", ious.get());
+                res.set("iouScores", ious.get());
+            }
+            {
+                ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(dseg.logits)));
+                res.set("tensor", tv.get());
+            }
+            return res.build();
+        }
+        brovisionml::sam::Segmentation seg;
+        seg.num = dseg.num;
+        seg.width = dseg.width;
+        seg.height = dseg.height;
+        seg.iou = dseg.iou;
+        seg.logits = dseg.logits.to_host_vector();
+        ev::Persistent out(buildSegmentation(seg));
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(dseg.logits)));
+        ev::setProperty(out.get(), "tensor", tv.get());
+        return out.get();
     } catch (const std::exception& e) {
         return ev::throwError(std::string("segment failed: ") + e.what());
     }

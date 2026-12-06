@@ -4,6 +4,8 @@
 #include "host_vision_internal.h"
 #include "gpu_image_preprocess.h"
 
+#include <brotensor/api.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -93,6 +95,8 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
         Value sv = ev::getProperty(args[1], "size");
         if (ev::isNumber(sv)) size = static_cast<int>(ev::toDouble(sv));
     }
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
     const int ps = w->backbone->config().patch_size;
     if (size <= 0 || size % ps != 0) {
         return ev::throwTypeError("encode: opts.size must be a positive multiple of patchSize");
@@ -105,6 +109,7 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
     }
 
     std::vector<std::vector<float>> maps;
+    std::vector<brotensor::Tensor> devMaps;
     std::vector<int> stages;
     int tokens = 0, dim = 0, patchH = 0, patchW = 0;
     try {
@@ -118,10 +123,15 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
             pxT = brotensor::Tensor::from_host_on(w->device, nchw.data(), 1, 3 * size * size);
         }
         auto out = w->backbone->encode(pxT, size, size);
-        for (const auto& fm : out.feature_maps) {
-            maps.push_back(downloadF32(fm));
+        for (auto& fm : out.feature_maps) {
             tokens = fm.rows;
             dim = fm.cols;
+            if (outMode != VisionOutputMode::Tensor) {
+                maps.push_back(downloadF32(fm));
+            }
+            if (outMode != VisionOutputMode::Host) {
+                devMaps.push_back(std::move(fm));
+            }
         }
         patchH = out.patch_h;
         patchW = out.patch_w;
@@ -130,15 +140,29 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
         return ev::throwError(std::string("encode failed: ") + e.what());
     }
 
-    ev::Persistent feats(hostArrayOf(maps.size(), [&maps](size_t i) {
-        return makeFloat32Array(maps[i].data(), maps[i].size());
-    }));
     ev::Persistent stagesArr(hostArrayOf(stages.size(), [&stages](size_t i) {
         return ev::fromDouble(static_cast<double>(stages[i]));
     }));
 
     ObjectBuilder res;
-    res.set("features", feats.get());
+    if (outMode != VisionOutputMode::Tensor) {
+        ev::Persistent feats(hostArrayOf(maps.size(), [&maps](size_t i) {
+            return makeFloat32Array(maps[i].data(), maps[i].size());
+        }));
+        res.set("features", feats.get());
+    }
+    if (outMode != VisionOutputMode::Host) {
+        ev::Persistent lastTensor(ev::undefined());
+        ev::Persistent tensorsArr(hostArrayOf(devMaps.size(), [&](size_t i) {
+            Value tv = brotensor::api::createGpuTensorValue(std::move(devMaps[i]));
+            if (i + 1 == devMaps.size()) lastTensor.set(tv);
+            return tv;
+        }));
+        res.set("tensors", tensorsArr.get());
+        if (!ev::isUndefined(lastTensor.get())) {
+            res.set("tensor", lastTensor.get());
+        }
+    }
     res.set("stages", stagesArr.get());
     res.set("tokens", static_cast<double>(tokens));
     res.set("dim", static_cast<double>(dim));
@@ -163,6 +187,8 @@ Value v3Encode(Value thisVal, std::span<const Value> args) {
         Value sv = ev::getProperty(args[1], "size");
         if (ev::isNumber(sv)) size = static_cast<int>(ev::toDouble(sv));
     }
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
     const int ps = w->backbone->config().patch_size;
     if (size <= 0 || size % ps != 0) {
         return ev::throwTypeError("encode: opts.size must be a positive multiple of patchSize");
@@ -175,6 +201,7 @@ Value v3Encode(Value thisVal, std::span<const Value> args) {
     }
 
     std::vector<float> feats;
+    brotensor::Tensor devTensor;
     int tokens = 0, dim = 0, patchH = 0, patchW = 0, prefix = 0;
     try {
         brotensor::DeviceScope scope(w->device);
@@ -187,20 +214,29 @@ Value v3Encode(Value thisVal, std::span<const Value> args) {
             pxT = brotensor::Tensor::from_host_on(w->device, nchw.data(), 1, 3 * size * size);
         }
         auto out = w->backbone->encode(pxT, size, size);
-        feats = downloadF32(out.last_hidden_state);
         tokens = out.last_hidden_state.rows;
         dim = out.last_hidden_state.cols;
         patchH = out.patch_h;
         patchW = out.patch_w;
         prefix = out.num_prefix_tokens;
+        if (outMode != VisionOutputMode::Tensor) {
+            feats = downloadF32(out.last_hidden_state);
+        }
+        if (outMode != VisionOutputMode::Host) {
+            devTensor = std::move(out.last_hidden_state);
+        }
     } catch (const std::exception& e) {
         return ev::throwError(std::string("encode failed: ") + e.what());
     }
 
     ObjectBuilder res;
-    {
+    if (outMode != VisionOutputMode::Tensor) {
         ev::Persistent f(makeFloat32Array(feats.data(), feats.size()));
         res.set("features", f.get());
+    }
+    if (outMode != VisionOutputMode::Host) {
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
     }
     res.set("tokens", static_cast<double>(tokens));
     res.set("dim", static_cast<double>(dim));

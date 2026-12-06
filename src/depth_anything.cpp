@@ -96,14 +96,21 @@ DepthMap DepthEstimator::estimate(const uint8_t* rgb, int w, int h,
     return out;
 }
 
-DepthMap DepthEstimator::estimate(const ImageInput& img) const {
-    if (!img.is_tensor()) {
-        return estimate(img.host_pixels, img.width, img.height, img.channels);
-    }
+brotensor::Tensor DepthEstimator::estimate_tensor(const ImageInput& img) const {
     detail::profile_mark(device_, nullptr);
     int rw = 0, rh = 0;
-    brotensor::Tensor px = gpu_preproc::preprocess_dpt(
-        img, device_, cfg_.input_size, cfg_.multiple, cfg_.keep_aspect_ratio, rw, rh);
+    brotensor::Tensor px;
+    if (img.is_tensor()) {
+        px = gpu_preproc::preprocess_dpt(
+            img, device_, cfg_.input_size, cfg_.multiple, cfg_.keep_aspect_ratio, rw, rh);
+    } else {
+        dpt::PreprocessedImage pp = dpt::preprocess_device(
+            img.host_pixels, img.width, img.height, img.channels, device_,
+            cfg_.input_size, cfg_.multiple, cfg_.keep_aspect_ratio);
+        rh = pp.transform.resized_h;
+        rw = pp.transform.resized_w;
+        px = std::move(pp.pixels);
+    }
     detail::profile_mark(device_, "preprocess");
 
     dinov2::BackboneOutput bo = backbone_.encode(px, rh, rw);
@@ -115,8 +122,17 @@ DepthMap DepthEstimator::estimate(const ImageInput& img) const {
     brotensor::Tensor depth_full;
     brotensor::interp2d_forward(depth_model, /*N=*/1, /*C=*/1, rh, rw,
                                 img.height, img.width, /*bilinear=*/1, depth_full);
-    detail::profile_mark(device_, "resize+download");
+    depth_full.rows = img.height;
+    depth_full.cols = img.width;
+    detail::profile_mark(device_, "resize");
+    return depth_full;
+}
 
+DepthMap DepthEstimator::estimate(const ImageInput& img) const {
+    if (!img.is_tensor()) {
+        return estimate(img.host_pixels, img.width, img.height, img.channels);
+    }
+    brotensor::Tensor depth_full = estimate_tensor(img);
     brotensor::Tensor host = depth_full.to(brotensor::Device::CPU);
     const float* d = host.host_f32();
     DepthMap out;

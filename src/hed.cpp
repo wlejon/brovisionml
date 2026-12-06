@@ -206,7 +206,7 @@ brotensor::Device SoftEdgeDetector::device() const { return impl_->device; }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 
-EdgeMap SoftEdgeDetector::run(const PreprocessedImage& pp) const {
+brotensor::Tensor SoftEdgeDetector::run_tensor(const PreprocessedImage& pp) const {
     const Impl& m = *impl_;
     if (!m.loaded) fail("detect() called before load()");
 
@@ -215,8 +215,8 @@ EdgeMap SoftEdgeDetector::run(const PreprocessedImage& pp) const {
 
     // Upload the host-preprocessed pixels to the active device; under mixed
     // precision the whole trunk runs FP16, so narrow the input once here.
-    Tensor x = (m.device == brotensor::Device::CPU) ? pp.pixels
-                                                     : pp.pixels.to(m.device);
+    Tensor x = (pp.pixels.device == m.device) ? pp.pixels
+                                              : pp.pixels.to(m.device);
     if (m.fp16) {
         Tensor h;
         brotensor::cast(x, h, brotensor::Dtype::FP16);
@@ -261,20 +261,27 @@ EdgeMap SoftEdgeDetector::run(const PreprocessedImage& pp) const {
         edge = std::move(back);
     }
 
-    // Widen the final edge map back to FP32 and pull to the host.
+    // Widen the final edge map back to FP32 on device.
     if (edge.dtype != brotensor::Dtype::FP32) {
         Tensor f;
         brotensor::cast(edge, f, brotensor::Dtype::FP32);
         edge = std::move(f);
     }
+    edge.rows = origH;
+    edge.cols = origW;
+    return edge;
+}
+
+EdgeMap SoftEdgeDetector::run(const PreprocessedImage& pp) const {
+    Tensor edge = run_tensor(pp);
     Tensor host = (edge.device == brotensor::Device::CPU)
                       ? edge
                       : edge.to(brotensor::Device::CPU);
     EdgeMap out;
-    out.width  = origW;
-    out.height = origH;
+    out.width  = pp.transform.orig_w;
+    out.height = pp.transform.orig_h;
     const float* e = host.host_f32();
-    out.edge.assign(e, e + static_cast<std::size_t>(origH) * origW);
+    out.edge.assign(e, e + static_cast<std::size_t>(out.height) * out.width);
     return out;
 }
 
@@ -315,6 +322,19 @@ EdgeMap SoftEdgeDetector::detect(const ImageInput& img) const {
     std::vector<uint8_t> rgba;
     extract_rgba8_host(img, rgba);
     return detect(rgba.data(), img.width, img.height, 4);
+}
+
+brotensor::Tensor SoftEdgeDetector::detect_tensor(const ImageInput& img) const {
+    std::vector<tiling::TileRect> tiles = tiling::plan_tiles(img.width, img.height, cfg_.tile);
+    if (tiles.empty()) {
+        PreprocessedImage pp = img.is_tensor()
+                                   ? gpu_preproc::preprocess_hed(img, device(), cfg_.detect_resolution)
+                                   : preprocess(img.host_pixels, img.width, img.height, img.channels,
+                                                cfg_.detect_resolution);
+        return run_tensor(pp);
+    }
+    EdgeMap host = detect(img);
+    return brotensor::Tensor::from_host_on(device(), host.edge.data(), host.height, host.width);
 }
 
 }  // namespace brovisionml::hed

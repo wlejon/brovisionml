@@ -4,6 +4,7 @@
 // planar_area_downscale vs broimage::Filter::Area, and SAM/SAM2/BiRefNet/MLSD/
 // OpenPose/OWLv2 GPU preprocessors against CPU host references on CPU and GPU.
 
+#include "brovisionml/depth_anything.h"
 #include "brovisionml/dpt_preprocess.h"
 #include "brovisionml/dsine_preprocess.h"
 #include "brovisionml/hed_preprocess.h"
@@ -13,9 +14,12 @@
 #include "brovisionml/openpose_preprocess.h"
 #include "brovisionml/owlv2.h"
 #include "brovisionml/sam_preprocess.h"
+#include "brovisionml/segformer.h"
 #include "brovisionml/segformer_preprocess.h"
 #include "gpu_image_preprocess.h"
 #include "test_device.h"
+
+#include <filesystem>
 
 #include <broimage/geometric.h>
 #include <brotensor/kernel_interop.h>
@@ -183,6 +187,40 @@ void run_suite_on(bt::Device dev) {
         brovisionml::extract_rgba8_host(in_f32, out_f32);
         CHECK(out_u8 == rgba);
         CHECK(out_f32 == rgba);
+    }
+
+    // 10. End-to-end GPU-resident output tensor parity (when local weights exist on GPU).
+    if (dev.is_gpu()) {
+        const std::string depthDir = "/home/j/projects/brovisionml/weights/Depth-Anything-V2-Small";
+        if (std::filesystem::exists(depthDir + "/model.safetensors")) {
+            brovisionml::depth::DepthEstimator est(brovisionml::depth::DepthAnythingConfig::v2_small());
+            est.load(depthDir);
+            est.to(dev);
+            bt::Tensor dt = est.estimate_tensor(in_u8);
+            auto dm = est.estimate(in_u8);
+            CHECK(dt.device == dev);
+            CHECK(dt.dtype == bt::Dtype::FP32);
+            CHECK(dt.rows == H && dt.cols == W);
+            CHECK(max_abs_diff(dm.depth, dt.to_host_vector()) < 1e-4f);
+        }
+        const std::string segDir = "/home/j/projects/brovisionml/weights/segformer-b0";
+        if (std::filesystem::exists(segDir + "/model.safetensors")) {
+            brovisionml::segformer::SegformerDetector seg;
+            seg.load(segDir);
+            seg.to(dev);
+            bt::Tensor st = seg.detect_tensor(in_u8);
+            auto sm = seg.detect(in_u8);
+            CHECK(st.device == dev);
+            CHECK(st.dtype == bt::Dtype::INT32);
+            CHECK(st.rows == H && st.cols == W);
+            bt::Tensor stHost = st.to(bt::Device::CPU);
+            const int32_t* sp = static_cast<const int32_t*>(stHost.host_raw());
+            bool exact = true;
+            for (std::size_t i = 0; i < sm.classes.size(); ++i) {
+                if (static_cast<uint8_t>(sp[i]) != sm.classes[i]) { exact = false; break; }
+            }
+            CHECK(exact);
+        }
     }
 }
 

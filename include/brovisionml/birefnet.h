@@ -77,6 +77,9 @@ public:
 
     Matte removeBackground(const ImageInput& img, int modelSize = 1024) const;
 
+    // Device-resident alpha matte: returns (img.height, img.width) FP32 in [0, 1] on device().
+    Tensor removeBackgroundTensor(const ImageInput& img, int modelSize = 1024) const;
+
     // ── debug / golden hooks ──
     // The 4 raw Swin-L backbone stage features for an NCHW input (no mul_scl
     // dual-resolution concat) — used by the backbone golden test.

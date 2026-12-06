@@ -779,14 +779,21 @@ Matte BiRefNet::removeBackground(const float* rgb, int origW, int origH,
     return mt;
 }
 
-Matte BiRefNet::removeBackground(const ImageInput& img, int modelSize) const {
-    if (!impl_->loaded) throw std::runtime_error("birefnet: removeBackground before load()");
+Tensor BiRefNet::removeBackgroundTensor(const ImageInput& img, int modelSize) const {
+    if (!impl_->loaded) throw std::runtime_error("birefnet: removeBackgroundTensor before load()");
     Tensor norm = gpu_preproc::preprocess_birefnet(img, impl_->dev, modelSize);
     Tensor logits = impl_->forwardLogits(norm, modelSize, modelSize);
     Tensor alpha; bt::sigmoid_forward(logits, alpha);
     Tensor back;
     bt::interp2d_align_corners_forward(alpha, 1, 1, modelSize, modelSize,
                                        img.height, img.width, 1, back);
+    back.rows = img.height;
+    back.cols = img.width;
+    return back;
+}
+
+Matte BiRefNet::removeBackground(const ImageInput& img, int modelSize) const {
+    Tensor back = removeBackgroundTensor(img, modelSize);
     Tensor back_h = (back.device == Device::CPU) ? back : back.to(Device::CPU);
 
     Matte mt; mt.width = img.width; mt.height = img.height;

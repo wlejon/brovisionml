@@ -6,6 +6,8 @@
 
 #include "host_vision_internal.h"
 
+#include <brotensor/api.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -77,7 +79,7 @@ sg3::Config sg3ConfigFor(int res, char variant) {
 // — the StyleGAN3 result, its pixels as bytes rather than an ImageBitmap.
 Value sg3Result(const StyleGAN3Wrapper& w, const sg3::Image& img, int64_t seed,
                 const std::vector<float>& ws, bool hasLoss, float loss,
-                const std::vector<float>& lossCurve) {
+                const std::vector<float>& lossCurve, brotensor::Tensor* extraTensor = nullptr) {
     ObjectBuilder res;
     {
         ev::Persistent d(makeUint8Array(img.rgb.data(), img.rgb.size()));
@@ -100,6 +102,33 @@ Value sg3Result(const StyleGAN3Wrapper& w, const sg3::Image& img, int64_t seed,
         ev::Persistent lc(makeFloat32Array(lossCurve.data(), lossCurve.size()));
         res.set("lossCurve", lc.get());
     }
+    if (extraTensor && !extraTensor->empty()) {
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(*extraTensor)));
+        res.set("tensor", tv.get());
+    }
+    return res.build();
+}
+
+Value sg3TensorResult(const StyleGAN3Wrapper& w, brotensor::Tensor raw, int64_t seed,
+                      const std::vector<float>& ws) {
+    raw.rows = w.imgChannels;
+    raw.cols = w.imgResolution * w.imgResolution;
+    ObjectBuilder res;
+    res.set("width", static_cast<double>(w.imgResolution));
+    res.set("height", static_cast<double>(w.imgResolution));
+    res.set("channels", static_cast<double>(w.imgChannels));
+    res.set("layout", "nchw");
+    if (seed >= 0) res.set("seed", static_cast<double>(seed));
+    if (!ws.empty()) {
+        {
+            ev::Persistent wv(makeFloat32Array(ws.data(), ws.size()));
+            res.set("w", wv.get());
+        }
+        res.set("numWs", static_cast<double>(w.numWs));
+        res.set("wDim", static_cast<double>(w.wDim));
+    }
+    ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(raw)));
+    res.set("tensor", tv.get());
     return res.build();
 }
 
@@ -127,6 +156,7 @@ Value sgGenerate(Value thisVal, std::span<const Value> args) {
     floatProp(opts.get(), "truncation", psi);
     intProp(opts.get(), "truncationCutoff", cutoff);
     const bool returnLatents = boolProp(opts.get(), "returnLatents", false);
+    const VisionOutputMode outMode = parseVisionOutputMode(opts.get());
 
     // An explicit z wins over a seed.
     std::vector<float> z;
@@ -155,14 +185,24 @@ Value sgGenerate(Value thisVal, std::span<const Value> args) {
         for (int i = 0; i < w->zDim; ++i) zt[i] = z[static_cast<size_t>(i)];
         if (w->device != brotensor::Device::CPU) zt = zt.to(w->device);
         brotensor::Tensor ws = w->generator->map(zt, psi, cutoff);
-        sg3::Image img = w->generator->render(ws);
         std::vector<float> wsOut;
         if (returnLatents) {
             brotensor::Tensor wc = ws.to(brotensor::Device::CPU);
             const float* p = wc.host_f32();
             wsOut.assign(p, p + static_cast<size_t>(w->numWs) * w->wDim);
         }
-        return sg3Result(*w, img, seed, wsOut, false, 0.0f, {});
+        if (outMode == VisionOutputMode::Host) {
+            sg3::Image img = w->generator->render(ws);
+            return sg3Result(*w, img, seed, wsOut, false, 0.0f, {});
+        }
+        brotensor::Tensor raw = w->generator->synthesize(ws);
+        if (outMode == VisionOutputMode::Tensor) {
+            return sg3TensorResult(*w, std::move(raw), seed, wsOut);
+        }
+        sg3::Image img = w->generator->to_image(raw);
+        raw.rows = w->imgChannels;
+        raw.cols = w->imgResolution * w->imgResolution;
+        return sg3Result(*w, img, seed, wsOut, false, 0.0f, {}, &raw);
     } catch (const std::exception& e) {
         return ev::throwError(std::string("generate failed: ") + e.what());
     }
@@ -196,6 +236,9 @@ Value sgSynthesize(Value thisVal, std::span<const Value> args) {
             "synthesize: w must have length numWs*wDim (W+) or wDim (single w)");
     }
 
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+
     try {
         brotensor::DeviceScope scope(w->device);
         brotensor::Tensor ws = brotensor::Tensor::mat(w->numWs, w->wDim);
@@ -207,8 +250,18 @@ Value sgSynthesize(Value thisVal, std::span<const Value> args) {
             }
         }
         if (w->device != brotensor::Device::CPU) ws = ws.to(w->device);
-        sg3::Image img = w->generator->render(ws);
-        return sg3Result(*w, img, -1, {}, false, 0.0f, {});
+        if (outMode == VisionOutputMode::Host) {
+            sg3::Image img = w->generator->render(ws);
+            return sg3Result(*w, img, -1, {}, false, 0.0f, {});
+        }
+        brotensor::Tensor raw = w->generator->synthesize(ws);
+        if (outMode == VisionOutputMode::Tensor) {
+            return sg3TensorResult(*w, std::move(raw), -1, {});
+        }
+        sg3::Image img = w->generator->to_image(raw);
+        raw.rows = w->imgChannels;
+        raw.cols = w->imgResolution * w->imgResolution;
+        return sg3Result(*w, img, -1, {}, false, 0.0f, {}, &raw);
     } catch (const std::exception& e) {
         return ev::throwError(std::string("synthesize failed: ") + e.what());
     }
@@ -313,6 +366,8 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
 
     int modelSize = w->modelSize;
     if (args.size() > 1) intProp(args[1], "modelSize", modelSize);
+    const VisionOutputMode outMode =
+        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
     if (modelSize <= 0 || modelSize % 32 != 0 || modelSize > 4096) {
         return ev::throwTypeError("removeBackground: opts.modelSize must be a positive multiple of 32 (at most 4096)");
     }
@@ -322,17 +377,36 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
     }
 
     std::vector<float> alpha;
+    brotensor::Tensor devTensor;
     int outW = input.width, outH = input.height;
     {
         try {
             brotensor::DeviceScope scope(w->device);
-            auto matte = w->net->removeBackground(input, modelSize);
-            alpha = std::move(matte.alpha);
-            outW = matte.width;
-            outH = matte.height;
+            if (outMode == VisionOutputMode::Host) {
+                auto matte = w->net->removeBackground(input, modelSize);
+                alpha = std::move(matte.alpha);
+                outW = matte.width;
+                outH = matte.height;
+            } else {
+                devTensor = w->net->removeBackgroundTensor(input, modelSize);
+                outH = devTensor.rows;
+                outW = devTensor.cols;
+                if (outMode == VisionOutputMode::Both) {
+                    alpha = devTensor.to_host_vector();
+                }
+            }
         } catch (const std::exception& e) {
             return ev::throwError(std::string("removeBackground failed: ") + e.what());
         }
+    }
+
+    if (outMode == VisionOutputMode::Tensor) {
+        ObjectBuilder res;
+        res.set("width", static_cast<double>(outW));
+        res.set("height", static_cast<double>(outH));
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
+        return res.build();
     }
 
     std::vector<uint8_t> bytes(alpha.size());
@@ -363,6 +437,10 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
     {
         ev::Persistent c(makeUint8Array(cut.data(), cut.size()));
         res.set("data", c.get());
+    }
+    if (outMode == VisionOutputMode::Both) {
+        ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(devTensor)));
+        res.set("tensor", tv.get());
     }
     return res.build();
 }

@@ -191,24 +191,57 @@ std::vector<float> Sam2::upscale(const Tensor& low_res, int num, int w, int h) c
     return std::vector<float>(p, p + static_cast<std::size_t>(num) * w * h);
 }
 
-Sam2Segmentation Sam2::segment(const Sam2Prompt& prompt, bool multimask,
-                               const Tensor* mask_input) const {
-    if (features_.empty()) throw std::runtime_error("Sam2: segment() before set_image()");
+int Sam2DeviceSegmentation::best() const {
+    int idx = 0;
+    for (int i = 1; i < static_cast<int>(iou.size()); ++i) {
+        if (iou[static_cast<std::size_t>(i)] > iou[static_cast<std::size_t>(idx)]) idx = i;
+    }
+    return idx;
+}
+
+Sam2DeviceSegmentation Sam2::segment_tensor(const Sam2Prompt& prompt, bool multimask,
+                                            const Tensor* mask_input) const {
+    if (features_.empty()) throw std::runtime_error("Sam2: segment_tensor() before set_image()");
     sam2::HeadsPrompt hp;
     map_prompt(prompt, image_w_, image_h_, hp.points, hp.labels);
     hp.mask_input = mask_input;
     if (hp.points.empty() && !mask_input) throw std::runtime_error("Sam2: empty prompt");
-    // The image predictor conditions the decoder on "no memory".
     const Tensor image = memory_.no_memory(features_.top);
     sam2::HeadsOutput o = heads_.decode(image, features_.feat_s0, features_.feat_s1, hp, multimask);
-    Sam2Segmentation out;
+
+    const int ms = cfg_.mask_size();
+    Tensor v = Tensor::view(o.low_res.device, o.low_res.data, o.num, ms * ms);
+    Tensor up;
+    bt::interp2d_forward(v, o.num, 1, ms, ms, image_h_, image_w_, /*bilinear*/ 1, up);
+    up.rows = o.num;
+    up.cols = image_h_ * image_w_;
+
+    Sam2DeviceSegmentation out;
     out.num = o.num;
     out.width = image_w_;
     out.height = image_h_;
-    out.iou = o.iou;
+    out.iou = std::move(o.iou);
     out.object_score = o.object_score;
-    out.logits = upscale(o.low_res, o.num, image_w_, image_h_);
+    out.logits = std::move(up);
     out.low_res = std::move(o.low_res);
+    return out;
+}
+
+Sam2Segmentation Sam2::segment(const Sam2Prompt& prompt, bool multimask,
+                               const Tensor* mask_input) const {
+    Sam2DeviceSegmentation dseg = segment_tensor(prompt, multimask, mask_input);
+    Tensor hostv = (dseg.logits.device == bt::Device::CPU)
+                       ? dseg.logits
+                       : dseg.logits.to(bt::Device::CPU);
+    const float* p = hostv.host_f32();
+    Sam2Segmentation out;
+    out.num = dseg.num;
+    out.width = dseg.width;
+    out.height = dseg.height;
+    out.iou = std::move(dseg.iou);
+    out.object_score = dseg.object_score;
+    out.logits.assign(p, p + static_cast<std::size_t>(dseg.num) * dseg.width * dseg.height);
+    out.low_res = std::move(dseg.low_res);
     return out;
 }
 

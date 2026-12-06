@@ -54,6 +54,17 @@ struct Sam2Segmentation {
     int best() const;
 };
 
+// Device-resident SAM 2.1 segmentation result: `logits` has shape
+// (num, height * width) FP32 on Sam2::device() with zero D2H download.
+struct Sam2DeviceSegmentation {
+    int num = 0, width = 0, height = 0;
+    std::vector<float> iou;
+    float object_score = 0.0f;
+    brotensor::Tensor logits;      // (num, height * width) FP32 on device()
+    brotensor::Tensor low_res;     // (num, 256 * 256) FP32 on device()
+    int best() const;
+};
+
 // Bounding box of (logits > 0) in a height x width plane: x0, y0 inclusive,
 // x1, y1 exclusive. Returns false (box zeroed) when the mask is empty.
 bool sam2_mask_box(const float* logits, int width, int height, std::array<int, 4>& box);
@@ -84,6 +95,8 @@ public:
     // fallback to the best proposal when the single mask is unstable).
     Sam2Segmentation segment(const Sam2Prompt& prompt, bool multimask = true,
                              const brotensor::Tensor* mask_input = nullptr) const;
+    Sam2DeviceSegmentation segment_tensor(const Sam2Prompt& prompt, bool multimask = true,
+                                          const brotensor::Tensor* mask_input = nullptr) const;
 
     // ── Building blocks (the tracker, tests) ──
     // (1, 3*S*S) FP32 normalized NCHW on the host.

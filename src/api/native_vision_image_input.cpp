@@ -123,4 +123,21 @@ bool readImageOrTensorInput(Value val, ImageInput& out, Value* outTensorKeepAliv
     return true;
 }
 
+VisionOutputMode parseVisionOutputMode(Value opts) {
+    if (!ev::isObject(opts)) return VisionOutputMode::Host;
+    ev::Persistent p(opts);
+    Value ov = ev::getProperty(p.get(), "output");
+    if (ev::isString(ov)) {
+        const std::string mode = ev::toUtf8(ov);
+        if (mode == "tensor") return VisionOutputMode::Tensor;
+        if (mode == "both") return VisionOutputMode::Both;
+        if (mode == "host") return VisionOutputMode::Host;
+    }
+    Value kv = ev::getProperty(p.get(), "keepTensor");
+    if (!ev::isUndefined(kv) && !ev::isNull(kv) && ev::toBool(kv)) {
+        return VisionOutputMode::Both;
+    }
+    return VisionOutputMode::Host;
+}
+
 }  // namespace brovisionml::api

@@ -111,7 +111,12 @@ public:
     NormalMap estimate(const ImageInput& img) const;
     NormalMap estimate(const ImageInput& img, float fx, float fy, float cx, float cy) const;
 
+    // Device-resident normal map: returns (3, img.height * img.width) FP32 planar NCHW unit normals on device().
+    brotensor::Tensor estimate_tensor(const ImageInput& img) const;
+    brotensor::Tensor estimate_tensor(const ImageInput& img, float fx, float fy, float cx, float cy) const;
+
 private:
+    brotensor::Tensor run_tensor(const PreprocessedImage& pp) const;
     NormalMap run(const PreprocessedImage& pp) const;
 
     // Run at a capped working resolution (downscale → run → upscale + unit
