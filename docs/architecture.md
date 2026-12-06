@@ -10,15 +10,15 @@ brotensor where every sibling library can use it, and brovisionml composes it.
 
 ## Sibling dependencies
 
-Three sibling repos, each declared by `bro_dependency()` in `CMakeLists.txt`: a
-working tree at `../<name>` wins, else the head of its main branch is fetched at
-configure. Override one with `-DFETCHCONTENT_SOURCE_DIR_<NAME>=...`.
+Sibling repos declared by `bro_dependency()` in `CMakeLists.txt` (`cmake/bro_deps.cmake`) resolve in ecosystem order: an existing target wins, then a working tree at `../<name>`, then the pinned commit fetched at configure. Override one with `-DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>`.
 
 | Library | Role |
 |---|---|
 | [`bromath`](https://github.com/wlejon/bromath) | header-only math (Vec/Quat/Mat, easing) |
 | [`brotensor`](https://github.com/wlejon/brotensor) | the unified `Tensor` + device-neutral op surface (conv2d / conv_transpose2d / interp2d / attention / norms / GAN primitives), plus the `brotensor::safetensors` weight loader |
 | [`broimage`](https://github.com/wlejon/broimage) | host-side decode + geometric resampling + normalize presets (CLIP / ImageNet / SAM) + tile blending |
+| [`brass`](https://github.com/wlejon/brass) | lowers domain GPU kernels (`src/gpu_mir_ops.cpp`) from single-source Brass MIR to SPIR-V, PTX, and MSL |
+| [`bronze`](https://github.com/wlejon/bronze) | JavaScript runtime bound by `src/api/` (`brovisionml_api`, compiled inside this build tree so it matches the host `bronze` runtime) |
 
 There is no `brolm` dependency — see [Ecosystem](#ecosystem) below.
 
@@ -96,9 +96,19 @@ of [`brolm`](https://github.com/wlejon/brolm) (text),
 [`brodiffusion`](https://github.com/wlejon/brodiffusion) (image generation).
 Each turns the brotensor op surface into runnable models for its modality.
 
-The boundary with `brolm` matters: the vision *encoders* that live in brolm
+The boundary with `brolm` matters: the vision *encoders* that live in `brolm`
 (CLIP vision, the Qwen-VL tower) are components of text/multimodal language
 models. The models here are standalone image→X tasks with no language model
-and no tokenizer in the graph — which is why brovisionml exists as its own
-library and carries no brolm dependency. It is also not wired into the bro
-app: its own build, its own tests, its own CLI tools.
+(the one text input is OWLv2's detection queries, embedded by its own CLIP text
+tower and tokenizer) — which is why `brovisionml` exists as its own library and
+carries no `brolm` dependency. `brodiffusion` builds on `brovisionml` (its
+image-to-3D pipeline uses the DINOv3 backbone and BiRefNet), and
+[`bro`](https://github.com/wlejon/bro) links it and exposes it to apps as
+`bro.vision` through `src/api/` (`brovisionml_api`).
+
+## Platforms & CI
+
+The library builds and its self-contained tests pass on Windows (MSVC), Linux
+(GCC and Clang), and macOS (arm64); CI covers the CPU build. The CUDA (Windows,
+Linux), Metal (macOS), and Vulkan (any Vulkan GPU; the AMD path) paths are
+tested on hardware that has the weights.

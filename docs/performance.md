@@ -1,10 +1,17 @@
 # Performance
 
 The GPU path is the primary path. Models load on CPU in FP32 and migrate with
-`.to(Device::CUDA)` (or `Device::METAL` / `Device::VULKAN`); where a model has an FP16 path it
-engages automatically when the brotensor backend's compute dtype is FP16 —
-there is no per-model flag to set (StyleGAN3's `force_fp32` debug switch is
-the one exception).
+`.to(Device::CUDA)` (or `Device::METAL` / `Device::VULKAN`; `Device::CUDA`
+aliases to Vulkan when there is no CUDA backend). Where a model has an FP16
+path it engages automatically when the brotensor backend's compute dtype is
+FP16 — there is no per-model flag to set (StyleGAN3's `force_fp32` debug switch
+is the one exception).
+
+Every CLI tool accepts `--device cpu|cuda|metal|vulkan|gpu` (default `cpu`;
+`bench` defaults to `gpu`). `gpu` picks the best backend the build registered
+(`brotensor`'s default device: CUDA, else Metal, else Vulkan); the older
+`--cuda` flag is kept as an alias for `--device gpu`. An unavailable backend
+falls back to CPU with a note on stderr.
 
 ## Precision by model
 
