@@ -136,6 +136,7 @@ target_sources(brovisionml PRIVATE
     src/gpu_mir_contracts.cpp
     src/gpu_mir_ops.cpp
     src/gpu_image_preprocess.cpp
+    src/gpu_image_preprocess_kernels.cpp
     src/owlv2_tokenizer.cpp
     src/owlv2_preprocess.cpp
     src/owlv2.cpp
