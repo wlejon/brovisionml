@@ -65,10 +65,10 @@ Fetch with `scripts/download-triposplat.sh dinov3`
 (`VAST-AI/TripoSplat`, `clip_vision/dino_v3_vit_h.safetensors`, ~1.7 GB).
 Tensor names match the HF state dict with the encoder prefix stripped.
 
-`tests/test_dinov3.cpp` runs structural checks against the tiny
-`dinov3_test.safetensors` fixture unconditionally, and — when the real
-checkpoint plus an out-of-repo HF golden are present — validates parity:
-FP32 max-abs < 2e-2 against the HF reference, with a documented wider
-envelope for the GPU mixed-precision path. `test_dinov3_preprocess.cpp`
-covers the front-end (shapes, normalization, resolution-knob edge cases,
-1/3/4-channel inputs).
+`tests/test_dinov3.cpp` synthesizes a tiny random-weight
+`dinov3_test.safetensors` fixture at runtime for unconditional structural
+checks, and — when the real checkpoint plus an out-of-repo HF golden are
+present — validates parity: FP32 max-abs < 2e-2 against the HF reference, with
+a documented wider envelope for the GPU mixed-precision path.
+`test_dinov3_preprocess.cpp` covers the front-end (shapes, normalization,
+resolution-knob edge cases, 1/3/4-channel inputs).

@@ -1,7 +1,7 @@
 # Performance
 
 The GPU path is the primary path. Models load on CPU in FP32 and migrate with
-`.to(Device::CUDA)` (or `Device::METAL` / `Device::VULKAN`; `Device::CUDA`
+`.to(Device::CUDA)` (or `Device::Metal` / `Device::VULKAN`; `Device::CUDA`
 aliases to Vulkan when there is no CUDA backend). Where a model has an FP16
 path it engages automatically when the brotensor backend's compute dtype is
 FP16 — there is no per-model flag to set (StyleGAN3's `force_fp32` debug switch
@@ -19,6 +19,7 @@ falls back to CPU with a note on stderr.
 |---|---|---|
 | SAM image encoder | mixed FP16 | q/k/v/o + patch-embed GEMMs FP16; residual stream / norms FP32 |
 | SAM mask decoder | mixed FP16 | attention projections FP16; MLPs / upscale FP32; decode + AMG filtering device-resident |
+| SAM 2.1 | mixed FP16 | Hiera image encoder GEMMs and memory attention FP16; layout ops, LayerNorms, residual stream, position tables, FPN, and output logits FP32 |
 | DINOv2 (Depth-Anything) | mixed FP16 | q/k/v + fc1 GEMMs FP16; o-proj / fc2 (carrying folded LayerScale) and residual stream FP32 |
 | DINOv3 | mixed FP16 | q/k/v + gate/up GEMMs FP16; o-proj / down-proj and residual stream FP32 (DINOv3's huge activations overflow FP16) |
 | DSINE | FP16 encoder + decoder | whole EfficientNet trunk and decoder FP16 via the WMMA conv path; ConvGRU/AngMF refiner FP32 |

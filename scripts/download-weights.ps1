@@ -1,7 +1,7 @@
-# Download model weights for brovisionml end-to-end testing.
+﻿# Download model weights for brovisionml end-to-end testing.
 #
 # brovisionml loads HuggingFace `safetensors` checkpoints directly (no offline
-# conversion step — see CLAUDE.md). This script fetches the right files from the
+# conversion step — see AGENTS.md). This script fetches the right files from the
 # HF `resolve` endpoint with Invoke-WebRequest and lays them out under
 # `weights\<model>\`. No Python, no HF CLI dependency.
 #

@@ -27,10 +27,12 @@ Two model-specific scripts cover the rest of the downloadable set:
   ~1.7 GB) and `birefnet` (`background_removal/birefnet.safetensors`,
   ~444 MB).
 
-SegFormer's checkpoint (`nvidia/segformer-b0-finetuned-ade-512-512`) is clean
-HF safetensors + `config.json`; fetch it from the hub directly. So is OWLv2's
+SegFormer's checkpoint (`nvidia/segformer-b0-finetuned-ade-512-512`), OWLv2's
 (`google/owlv2-base-patch16-ensemble`: `model.safetensors`, `vocab.json`,
-`merges.txt`), also kept unmodified in `brovisionml-data/owlv2`.
+`merges.txt`, also kept unmodified in `brovisionml-data/owlv2`), and **SAM 2.1**
+(`facebook/sam2.1-hiera-{tiny,small,base-plus,large}` placed under
+`weights/sam2.1-hiera-*/` with `config.json` + `model.safetensors`) are all
+clean HF safetensors checkpoints loaded directly with no conversion step.
 
 ## Pickled checkpoints (out-of-repo conversion)
 
@@ -77,8 +79,7 @@ the weights (e.g. `weights/<model>/golden/`). Tests that need real
 checkpoints or goldens look under `weights/` and **skip cleanly when absent**,
 so a fresh clone builds and passes ctest with no downloads.
 
-The three small `*_test.safetensors` files at the repo root
-(`dinov2_test.safetensors`, `dinov3_test.safetensors`,
-`dpt_head_test.safetensors`) are tiny random-weight fixtures for structural
-unit tests — they validate loading, shape contracts, and op composition
-without real weights.
+Structural unit tests (`test_dinov2.cpp`, `test_dinov3.cpp`,
+`test_dpt_head.cpp`) synthesize temporary random-weight `*_test.safetensors`
+files at runtime (none are tracked in git) to validate loading, shape
+contracts, and op composition without real weights.

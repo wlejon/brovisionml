@@ -19,6 +19,7 @@ an orchestrator (`load()` → optional `to(Device)` → call per image) plus a C
 | Model | Task | API / CLI | Docs |
 |---|---|---|---|
 | **SAM** | promptable segmentation + AMG | `sam::Sam`, `sam::AutomaticMaskGenerator` / `sam_segment`, `sam_amg` | [docs/sam.md](docs/sam.md) |
+| **SAM 2.1** | promptable image segmentation + video object tracking | `Sam2`, `Sam2Tracker` (`sam2.h`) | [include/brovisionml/sam2.h](include/brovisionml/sam2.h) |
 | **Depth-Anything-V2** | monocular relative depth | `depth::DepthEstimator` / `depth_estimate` | [docs/depth-anything.md](docs/depth-anything.md) |
 | **DSINE** | per-pixel surface normals | `dsine::NormalEstimator` / `normal_estimate` | [docs/dsine.md](docs/dsine.md) |
 | **HED** | soft edges (ControlNet) | `hed::SoftEdgeDetector` / `hed_edges` | [docs/hed.md](docs/hed.md) |
@@ -72,7 +73,9 @@ Key CMake options:
 | Option | Default | Effect |
 |---|---|---|
 | `BROTENSOR_WITH_CUDA` / `_METAL` / `_VULKAN` | `OFF` | Enable GPU backend in `brotensor` (Vulkan is the AMD path) |
+| `BROVISIONML_ENABLE_API` | `ON` | Build `brovisionml_api` (`bro.vision` Bronze JavaScript binding) |
 | `BROVISIONML_TESTS` / `_TOOLS` | `ON` standalone | Build test suite and per-model CLI tools (`bench`, `sam_segment`, …) |
+| `BROVISIONML_COVERAGE` | `OFF` | Enable `-O0 -g --coverage` instrumentation (GCC/Clang) |
 | `BROVISIONML_INSTALL` | `OFF` | Opt-in install targets (prefer `add_subdirectory`) |
 
 Tests requiring downloaded weights skip cleanly when `weights/` is absent. CI

@@ -10,14 +10,14 @@ brotensor where every sibling library can use it, and brovisionml composes it.
 
 ## Sibling dependencies
 
-Sibling repos declared by `bro_dependency()` in `CMakeLists.txt` (`cmake/bro_deps.cmake`) resolve in ecosystem order: an existing target wins, then a working tree at `../<name>`, then the pinned commit fetched at configure. Override one with `-DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>`.
+Sibling repos declared by `bro_dependency()` in `CMakeLists.txt` (`cmake/bro_deps.cmake`) resolve in ecosystem order: an existing target wins, then a working tree at `../<name>`, then the head of its `main` branch (or a release tag's `cmake/bro_lock.cmake`) fetched at configure. Override one with `-DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>`.
 
 | Library | Role |
 |---|---|
 | [`bromath`](https://github.com/wlejon/bromath) | header-only math (Vec/Quat/Mat, easing) |
 | [`brotensor`](https://github.com/wlejon/brotensor) | the unified `Tensor` + device-neutral op surface (conv2d / conv_transpose2d / interp2d / attention / norms / GAN primitives), plus the `brotensor::safetensors` weight loader |
 | [`broimage`](https://github.com/wlejon/broimage) | host-side decode + geometric resampling + normalize presets (CLIP / ImageNet / SAM) + tile blending |
-| [`brass`](https://github.com/wlejon/brass) | lowers domain GPU kernels (`src/gpu_mir_ops.cpp`) from single-source Brass MIR to SPIR-V, PTX, and MSL |
+| [`brass`](https://github.com/wlejon/brass) | lowers domain GPU kernels (`src/gpu_mir_ops.cpp`, `src/gpu_mir_contracts.cpp`, `src/gpu_image_preprocess_kernels.cpp`) from single-source Brass MIR to SPIR-V, PTX, and MSL |
 | [`bronze`](https://github.com/wlejon/bronze) | JavaScript runtime bound by `src/api/` (`brovisionml_api`, compiled inside this build tree so it matches the host `bronze` runtime) |
 
 There is no `brolm` dependency — see [Ecosystem](#ecosystem) below.
@@ -26,8 +26,11 @@ There is no `brolm` dependency — see [Ecosystem](#ecosystem) below.
 
 DSINE's surface-normal *domain* math — **RayReLU** and the fused **AngMF
 propagate** (per-pixel per-neighbor axis-angle rotation + neighborhood unfold)
-— and DPT's fused bicubic resize + ImageNet normalize have no single-op
-brotensor primitive, so they live in [src/gpu_mir_ops.cpp](../src/gpu_mir_ops.cpp)
+— DPT's fused bicubic resize + ImageNet normalize, and device-resident GPU
+image preprocessing (`image_input.h`) have no single-op brotensor primitive, so
+they live in [src/gpu_mir_ops.cpp](../src/gpu_mir_ops.cpp),
+[src/gpu_mir_contracts.cpp](../src/gpu_mir_contracts.cpp), and
+[src/gpu_image_preprocess_kernels.cpp](../src/gpu_image_preprocess_kernels.cpp)
 as pure C++20 Brass MIR builders lowered on demand to SPIR-V (Vulkan), PTX
 (CUDA), and MSL (Metal) and dispatched through `brotensor::interop` (selecting
 FP64 DSINE geometry when `device_has_float64` holds, FP32 otherwise). Each op
@@ -43,7 +46,7 @@ Every model loads on the CPU in FP32, then optionally migrates:
 
 ```cpp
 det.load("/path/to/checkpoint");
-det.to(brotensor::Device::CUDA);   // or Device::METAL
+det.to(brotensor::Device::CUDA);   // or Device::Metal / Device::VULKAN
 ```
 
 `to()` moves the weights (and, where the model has an FP16 path, narrows them
@@ -68,12 +71,17 @@ result download; intermediate maps stay resident.
 
 ```
 include/brovisionml/   public headers: one orchestrator per model (sam.h,
-                       depth_anything.h, dsine.h, hed.h, lineart.h, mlsd.h,
-                       openpose.h, segformer.h, stylegan3.h, birefnet.h),
-                       their stage/preprocess headers, the dinov2.h / dinov3.h
-                       / dpt_head.h substrate, tile_runner.h, version.h
-src/                   one .cpp per public header; src/gpu_mir_ops.{h,cpp} holds
-                       the single-source Brass MIR GPU kernels
+                       sam2.h + sam2_*.h, depth_anything.h, dsine.h, hed.h,
+                       lineart.h, mlsd.h, openpose.h, segformer.h, stylegan3.h,
+                       birefnet.h, owlv2.h), their stage/preprocess headers,
+                       image_input.h (unified host/GPU tensor image input), the
+                       dinov2.h / dinov3.h / dpt_head.h substrate,
+                       tile_runner.h, api.h, version.h
+src/                   one .cpp per public header; src/gpu_mir_ops.cpp,
+                       src/gpu_mir_contracts.cpp, and
+                       src/gpu_image_preprocess_kernels.cpp hold the
+                       single-source Brass MIR GPU kernels
+src/api/               brovisionml_api Bronze JavaScript binding (bro.vision)
 tests/                 one test file per header; CPU-only tests are
                        unconditional, real-checkpoint / golden-parity tests
                        skip cleanly when weights/ is empty
