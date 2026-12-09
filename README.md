@@ -10,9 +10,9 @@ segmentation, depth, normals, pose, edges, matting, detection, dense features,
 and GANs on CPU or GPU (CUDA / Metal / Vulkan).
 
 Loads Hugging Face safetensors directly with no Python runtime. Each model is
-an orchestrator (`load()` → optional `to(Device)` → call per image) plus a CLI;
-[bro](https://github.com/wlejon/bro) exposes it as `bro.vision`
-(`brovisionml_api`).
+an orchestrator (`load()` → optional `to(Device)` → call per image) (with
+standalone CLIs for most tasks); [bro](https://github.com/wlejon/bro) exposes
+it as `bro.vision` (`brovisionml_api`).
 
 ## Models
 
