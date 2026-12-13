@@ -210,11 +210,12 @@ Value sam2SetImage(Value thisVal, std::span<const Value> args) {
     std::string err;
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) return ev::throwTypeError("setImage: " + err);
     if (!(w->loaded && w->sam)) return ev::throwError("Sam2.setImage: model is not loaded");
-    try {
-        brotensor::DeviceScope scope(w->device);
-        w->sam->set_image(input);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("setImage failed: ") + e.what());
+    std::string setErr;
+    if (!runVisionCpp(setErr, [&] {
+            brotensor::DeviceScope scope(w->device);
+            w->sam->set_image(input);
+        })) {
+        return ev::throwError("setImage failed: " + setErr);
     }
     return ev::undefined();
 }
@@ -237,7 +238,7 @@ Value sam2SegmentFn(Value thisVal, std::span<const Value> args) {
     }
     if (!(w->loaded && w->sam)) return ev::throwError("Sam2.segment: model is not loaded");
     if (!w->sam->has_image()) return ev::throwError("segment: call setImage() before segment()");
-    try {
+    return callVisionOp("segment failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         if (outMode == VisionOutputMode::Host) {
             std::vector<float> low;
@@ -286,13 +287,11 @@ Value sam2SegmentFn(Value thisVal, std::span<const Value> args) {
         std::vector<float> low = dseg.low_res.to_host_vector();
         ev::Persistent out(buildSam2Segmentation(seg, low));
         ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(dseg.logits)));
-        ev::setProperty(out.get(), "tensor", tv.get());
+        out.set(ev::setProperty(out.get(), "tensor", tv.get()));
         ev::Persistent lv(brotensor::api::createGpuTensorValue(std::move(dseg.low_res)));
-        ev::setProperty(out.get(), "lowResTensor", lv.get());
+        out.set(ev::setProperty(out.get(), "lowResTensor", lv.get()));
         return out.get();
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("segment failed: ") + e.what());
-    }
+    });
 }
 
 Value sam2Tracker(Value thisVal, std::span<const Value>) {
@@ -325,12 +324,10 @@ Value trkAddFrame(Value thisVal, std::span<const Value> args) {
     ImageInput input;
     std::string err;
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) return ev::throwTypeError("addFrame: " + err);
-    try {
+    return callVisionOp("addFrame failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(t->device);
         return ev::fromDouble(t->tracker->add_frame(input));
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("addFrame failed: ") + e.what());
-    }
+    });
 }
 
 Value trkPrompt(Value thisVal, std::span<const Value> args) {
@@ -342,12 +339,10 @@ Value trkPrompt(Value thisVal, std::span<const Value> args) {
     brovisionml::Sam2Prompt prompt;
     if (!readSam2Prompt(args.size() > 1 ? args[1] : ev::undefined(), prompt, err))
         return ev::throwTypeError("prompt: " + err);
-    try {
+    return callVisionOp("prompt failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(t->device);
         return buildSam2Frame(t->tracker->prompt(f, prompt));
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("prompt failed: ") + e.what());
-    }
+    });
 }
 
 Value trkTrack(Value thisVal, std::span<const Value> args) {
@@ -357,23 +352,22 @@ Value trkTrack(Value thisVal, std::span<const Value> args) {
     const int f = frameArg(t, args.empty() ? ev::undefined() : args[0], err);
     if (f < 0) return ev::throwRangeError("track: " + err);
     const bool reverse = args.size() > 1 && optBool(args[1], "reverse", false);
-    try {
+    return callVisionOp("track failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(t->device);
         return buildSam2Frame(t->tracker->track(f, reverse));
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("track failed: ") + e.what());
-    }
+    });
 }
 
 Value trkPropagate(Value thisVal, std::span<const Value>) {
     auto* t = sam2TrackerSelf(thisVal);
     if (!t) return ev::throwTypeError("Sam2Tracker.prototype.propagate: not a Sam2Tracker");
     std::vector<brovisionml::Sam2FrameResult> all;
-    try {
-        brotensor::DeviceScope scope(t->device);
-        all = t->tracker->propagate();
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("propagate failed: ") + e.what());
+    std::string runErr;
+    if (!runVisionCpp(runErr, [&] {
+            brotensor::DeviceScope scope(t->device);
+            all = t->tracker->propagate();
+        })) {
+        return ev::throwError("propagate failed: " + runErr);
     }
     return hostArrayOf(all.size(), [&all](size_t i) { return buildSam2Frame(all[i]); });
 }
@@ -384,12 +378,10 @@ Value trkResult(Value thisVal, std::span<const Value> args) {
     std::string err;
     const int f = frameArg(t, args.empty() ? ev::undefined() : args[0], err);
     if (f < 0) return ev::throwRangeError("result: " + err);
-    try {
+    return callVisionOp("result failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(t->device);
         return buildSam2Frame(t->tracker->result(f));
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("result failed: ") + e.what());
-    }
+    });
 }
 
 }  // namespace

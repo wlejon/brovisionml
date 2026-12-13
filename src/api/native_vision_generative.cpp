@@ -179,7 +179,7 @@ Value sgGenerate(Value thisVal, std::span<const Value> args) {
         for (float& v : z) v = nd(rng);
     }
 
-    try {
+    return callVisionOp("generate failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         brotensor::Tensor zt = brotensor::Tensor::mat(1, w->zDim);
         for (int i = 0; i < w->zDim; ++i) zt[i] = z[static_cast<size_t>(i)];
@@ -203,9 +203,7 @@ Value sgGenerate(Value thisVal, std::span<const Value> args) {
         raw.rows = w->imgChannels;
         raw.cols = w->imgResolution * w->imgResolution;
         return sg3Result(*w, img, seed, wsOut, false, 0.0f, {}, &raw);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("generate failed: ") + e.what());
-    }
+    });
 }
 
 // synthesize(w) -> { data, width, height, channels }
@@ -239,7 +237,7 @@ Value sgSynthesize(Value thisVal, std::span<const Value> args) {
     const VisionOutputMode outMode =
         args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
 
-    try {
+    return callVisionOp("synthesize failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         brotensor::Tensor ws = brotensor::Tensor::mat(w->numWs, w->wDim);
         const bool single = static_cast<int>(win.size()) == w->wDim;
@@ -262,9 +260,7 @@ Value sgSynthesize(Value thisVal, std::span<const Value> args) {
         raw.rows = w->imgChannels;
         raw.cols = w->imgResolution * w->imgResolution;
         return sg3Result(*w, img, -1, {}, false, 0.0f, {}, &raw);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("synthesize failed: ") + e.what());
-    }
+    });
 }
 
 // invert(image, opts?) -> { data, width, height, channels, w, numWs, wDim,
@@ -311,7 +307,7 @@ Value sgInvert(Value thisVal, std::span<const Value> args) {
         return ev::throwError("invert: no weights loaded");
     }
 
-    try {
+    return callVisionOp("invert failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
 
         sg3::Generator::InvertOptions io;
@@ -334,9 +330,7 @@ Value sgInvert(Value thisVal, std::span<const Value> args) {
         std::vector<float> wsOut(p, p + static_cast<size_t>(w->numWs) * w->wDim);
         sg3::Image img = w->generator->render(r.w);
         return sg3Result(*w, img, -1, wsOut, true, r.loss, curve);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("invert failed: ") + e.what());
-    }
+    });
 }
 
 } // namespace
@@ -379,8 +373,8 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
     std::vector<float> alpha;
     brotensor::Tensor devTensor;
     int outW = input.width, outH = input.height;
-    {
-        try {
+    std::string runErr;
+    if (!runVisionCpp(runErr, [&] {
             brotensor::DeviceScope scope(w->device);
             if (outMode == VisionOutputMode::Host) {
                 auto matte = w->net->removeBackground(input, modelSize);
@@ -395,9 +389,8 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
                     alpha = devTensor.to_host_vector();
                 }
             }
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("removeBackground failed: ") + e.what());
-        }
+        })) {
+        return ev::throwError("removeBackground failed: " + runErr);
     }
 
     if (outMode == VisionOutputMode::Tensor) {
@@ -492,11 +485,6 @@ bool loadStyleGAN3Generator(const std::string& path, Value optsIn,
         w.generator.reset();
         w.loaded = false;
         err = std::string("loadStyleGAN3 failed: ") + e.what();
-        return false;
-    } catch (...) {
-        w.generator.reset();
-        w.loaded = false;
-        err = "loadStyleGAN3 failed: unknown error";
         return false;
     }
     return true;

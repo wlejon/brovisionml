@@ -112,7 +112,7 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
     std::vector<brotensor::Tensor> devMaps;
     std::vector<int> stages;
     int tokens = 0, dim = 0, patchH = 0, patchW = 0;
-    try {
+    auto runFn = [&] {
         brotensor::DeviceScope scope(w->device);
         brotensor::Tensor pxT;
         if (input.is_tensor()) {
@@ -136,8 +136,10 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
         patchH = out.patch_h;
         patchW = out.patch_w;
         stages = w->backbone->config().out_stages;
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("encode failed: ") + e.what());
+    };
+    std::string runErr;
+    if (!runVisionCpp(runErr, runFn)) {
+        return ev::throwError("encode failed: " + runErr);
     }
 
     ev::Persistent stagesArr(hostArrayOf(stages.size(), [&stages](size_t i) {
@@ -203,30 +205,31 @@ Value v3Encode(Value thisVal, std::span<const Value> args) {
     std::vector<float> feats;
     brotensor::Tensor devTensor;
     int tokens = 0, dim = 0, patchH = 0, patchW = 0, prefix = 0;
-    try {
-        brotensor::DeviceScope scope(w->device);
-        brotensor::Tensor pxT;
-        if (input.is_tensor()) {
-            pxT = brovisionml::gpu_preproc::preprocess_dino(input, w->device, size, /*bicubic=*/false);
-        } else {
-            std::vector<float> nchw;
-            dinoPreprocess(input.owned_host, input.width, input.height, size, nchw);
-            pxT = brotensor::Tensor::from_host_on(w->device, nchw.data(), 1, 3 * size * size);
-        }
-        auto out = w->backbone->encode(pxT, size, size);
-        tokens = out.last_hidden_state.rows;
-        dim = out.last_hidden_state.cols;
-        patchH = out.patch_h;
-        patchW = out.patch_w;
-        prefix = out.num_prefix_tokens;
-        if (outMode != VisionOutputMode::Tensor) {
-            feats = downloadF32(out.last_hidden_state);
-        }
-        if (outMode != VisionOutputMode::Host) {
-            devTensor = std::move(out.last_hidden_state);
-        }
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("encode failed: ") + e.what());
+    std::string runErr;
+    if (!runVisionCpp(runErr, [&] {
+            brotensor::DeviceScope scope(w->device);
+            brotensor::Tensor pxT;
+            if (input.is_tensor()) {
+                pxT = brovisionml::gpu_preproc::preprocess_dino(input, w->device, size, /*bicubic=*/false);
+            } else {
+                std::vector<float> nchw;
+                dinoPreprocess(input.owned_host, input.width, input.height, size, nchw);
+                pxT = brotensor::Tensor::from_host_on(w->device, nchw.data(), 1, 3 * size * size);
+            }
+            auto out = w->backbone->encode(pxT, size, size);
+            tokens = out.last_hidden_state.rows;
+            dim = out.last_hidden_state.cols;
+            patchH = out.patch_h;
+            patchW = out.patch_w;
+            prefix = out.num_prefix_tokens;
+            if (outMode != VisionOutputMode::Tensor) {
+                feats = downloadF32(out.last_hidden_state);
+            }
+            if (outMode != VisionOutputMode::Host) {
+                devTensor = std::move(out.last_hidden_state);
+            }
+        })) {
+        return ev::throwError("encode failed: " + runErr);
     }
 
     ObjectBuilder res;
@@ -339,11 +342,6 @@ bool loadDinov2Backbone(const std::string& dir, Value opts, Dinov2Wrapper& w, st
         w.loaded = false;
         err = e.what();
         return false;
-    } catch (...) {
-        w.backbone.reset();
-        w.loaded = false;
-        err = "unknown error";
-        return false;
     }
 }
 
@@ -368,11 +366,6 @@ bool loadDinov3Backbone(const std::string& path, Dinov3Wrapper& w, std::string& 
         w.backbone.reset();
         w.loaded = false;
         err = e.what();
-        return false;
-    } catch (...) {
-        w.backbone.reset();
-        w.loaded = false;
-        err = "unknown error";
         return false;
     }
 }

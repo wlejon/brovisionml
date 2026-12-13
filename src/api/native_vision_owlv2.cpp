@@ -89,13 +89,11 @@ Value owlEmbedQueries(Value thisVal, std::span<const Value> args) {
     std::string err;
     if (args.empty() || !readQueries(args[0], queries, err))
         return ev::throwTypeError("Owlv2.embedQueries: " + (err.empty() ? std::string("queries required") : err));
-    try {
+    return callVisionOp("Owlv2.embedQueries failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         const std::vector<float> e = embedQueries(*w, queries);
         return makeFloat32Array(e.data(), e.size());
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("Owlv2.embedQueries failed: ") + e.what());
-    }
+    });
 }
 
 // detect(image, { queries, threshold = 0.1, nms = 0.3, maxDetections = 100 })
@@ -125,12 +123,13 @@ Value owlDetect(Value thisVal, std::span<const Value> args) {
     }
 
     std::vector<brovisionml::owlv2::Detection> dets;
-    try {
-        brotensor::DeviceScope scope(w->device);
-        const std::vector<float> q = embedQueries(*w, queries);
-        dets = w->det->detect(input, q.data(), static_cast<int>(queries.size()), o);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("Owlv2.detect failed: ") + e.what());
+    std::string runErr;
+    if (!runVisionCpp(runErr, [&] {
+            brotensor::DeviceScope scope(w->device);
+            const std::vector<float> q = embedQueries(*w, queries);
+            dets = w->det->detect(input, q.data(), static_cast<int>(queries.size()), o);
+        })) {
+        return ev::throwError("Owlv2.detect failed: " + runErr);
     }
     return hostArrayOf(dets.size(), [&](size_t i) {
         const auto& d = dets[i];
@@ -192,12 +191,13 @@ void mountOwlv2(ObjectBuilder& vision) {
         auto w = std::make_unique<Owlv2Wrapper>();
         w->path = path;
         w->device = dev;
-        try {
-            w->det = std::make_unique<brovisionml::owlv2::Detector>();
-            w->det->load(path);
-            w->det->to(dev);
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("loadOwlv2 failed: ") + e.what());
+        std::string loadErr;
+        if (!runVisionCpp(loadErr, [&] {
+                w->det = std::make_unique<brovisionml::owlv2::Detector>();
+                w->det->load(path);
+                w->det->to(dev);
+            })) {
+            return ev::throwError("loadOwlv2 failed: " + loadErr);
         }
         return g_owlv2Class.createInstance(std::move(w));
     });

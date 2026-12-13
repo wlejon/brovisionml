@@ -95,7 +95,7 @@ Value runHedDetect(HedWrapper* w, std::span<const Value> args) {
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Hed.detect: ") + err);
     }
-    try {
+    return callVisionOp("HED detect failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         if (outMode == VisionOutputMode::Host) {
             auto em = w->detector->detect(input);
@@ -108,9 +108,7 @@ Value runHedDetect(HedWrapper* w, std::span<const Value> args) {
         }
         std::vector<float> plane = devTensor.to_host_vector();
         return scalarPlaneResult(outW, outH, plane, "edge", "edges", &devTensor);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("HED detect failed: ") + e.what());
-    }
+    });
 }
 
 Value hedDetect(Value thisVal, std::span<const Value> args) {
@@ -137,7 +135,7 @@ Value runLineartDetect(LineartWrapper* w, std::span<const Value> args) {
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Lineart.detect: ") + err);
     }
-    try {
+    return callVisionOp("Lineart detect failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         if (outMode == VisionOutputMode::Host) {
             auto lm = w->detector->detect(input);
@@ -150,9 +148,7 @@ Value runLineartDetect(LineartWrapper* w, std::span<const Value> args) {
         }
         std::vector<float> plane = devTensor.to_host_vector();
         return scalarPlaneResult(outW, outH, plane, "line", "lines", &devTensor);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("Lineart detect failed: ") + e.what());
-    }
+    });
 }
 
 Value lineartDetect(Value thisVal, std::span<const Value> args) {
@@ -176,7 +172,7 @@ Value runMlsdDetect(MlsdWrapper* w, std::span<const Value> args) {
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Mlsd.detect: ") + err);
     }
-    try {
+    return callVisionOp("MLSD detect failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         auto segs = w->detector->detect(input);
         ev::Persistent arr(hostArrayOf(segs.segments.size(), [&segs](size_t i) {
@@ -194,9 +190,7 @@ Value runMlsdDetect(MlsdWrapper* w, std::span<const Value> args) {
         res.set("segments", arr.get());
         res.set("lines", arr.get());   // second name for the same array
         return res.build();
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("MLSD detect failed: ") + e.what());
-    }
+    });
 }
 
 Value mlsdDetect(Value thisVal, std::span<const Value> args) {
@@ -220,7 +214,7 @@ Value runOpenposeDetect(OpenposeWrapper* w, std::span<const Value> args) {
     if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
         return ev::throwTypeError(std::string("Openpose.detect: ") + err);
     }
-    try {
+    return callVisionOp("Openpose detect failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         auto pose = w->detector->detect(input);
         ev::Persistent bodies(hostArrayOf(pose.bodies.size(), [&pose](size_t b) {
@@ -248,9 +242,7 @@ Value runOpenposeDetect(OpenposeWrapper* w, std::span<const Value> args) {
         res.set("bodies", bodies.get());
         res.set("poses", bodies.get());   // second name for the same array
         return res.build();
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("Openpose detect failed: ") + e.what());
-    }
+    });
 }
 
 Value openposeDetect(Value thisVal, std::span<const Value> args) {
@@ -280,29 +272,30 @@ Value runSegformerDetect(SegformerWrapper* w, std::span<const Value> args) {
     std::vector<uint8_t> classes;
     brotensor::Tensor devTensor;
     int outW = input.width, outH = input.height;
-    try {
-        brotensor::DeviceScope scope(w->device);
-        if (outMode == VisionOutputMode::Host) {
-            auto sm = w->detector->detect(input);
-            classes = std::move(sm.classes);
-            outW = sm.width;
-            outH = sm.height;
-        } else {
-            devTensor = w->detector->detect_tensor(input);
-            outH = devTensor.rows;
-            outW = devTensor.cols;
-            if (outMode == VisionOutputMode::Both) {
-                brotensor::Tensor host = (devTensor.device == brotensor::Device::CPU)
-                                             ? devTensor
-                                             : devTensor.to(brotensor::Device::CPU);
-                const int32_t* ip = static_cast<const int32_t*>(host.host_raw());
-                const size_t hw = static_cast<size_t>(outW) * static_cast<size_t>(outH);
-                classes.resize(hw);
-                for (size_t i = 0; i < hw; ++i) classes[i] = static_cast<uint8_t>(ip[i]);
+    std::string runErr;
+    if (!runVisionCpp(runErr, [&] {
+            brotensor::DeviceScope scope(w->device);
+            if (outMode == VisionOutputMode::Host) {
+                auto sm = w->detector->detect(input);
+                classes = std::move(sm.classes);
+                outW = sm.width;
+                outH = sm.height;
+            } else {
+                devTensor = w->detector->detect_tensor(input);
+                outH = devTensor.rows;
+                outW = devTensor.cols;
+                if (outMode == VisionOutputMode::Both) {
+                    brotensor::Tensor host = (devTensor.device == brotensor::Device::CPU)
+                                                 ? devTensor
+                                                 : devTensor.to(brotensor::Device::CPU);
+                    const int32_t* ip = static_cast<const int32_t*>(host.host_raw());
+                    const size_t hw = static_cast<size_t>(outW) * static_cast<size_t>(outH);
+                    classes.resize(hw);
+                    for (size_t i = 0; i < hw; ++i) classes[i] = static_cast<uint8_t>(ip[i]);
+                }
             }
-        }
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("Segformer detect failed: ") + e.what());
+        })) {
+        return ev::throwError("Segformer detect failed: " + runErr);
     }
 
     if (outMode == VisionOutputMode::Tensor) {

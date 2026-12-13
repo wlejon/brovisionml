@@ -21,10 +21,9 @@ namespace brovisionml::api {
 // that is asked for by name but is not there is an Error — never a silent CPU
 // run of a vision model.
 bool resolveDevice(const char* fnName, Value opts, brotensor::Device& dev, Value& thrown) {
-    try {
-        brotensor::init();
-    } catch (const std::exception& e) {
-        thrown = ev::throwError(std::string(fnName) + ": brotensor init failed: " + e.what());
+    std::string initErr;
+    if (!runVisionCpp(initErr, [] { brotensor::init(); })) {
+        thrown = ev::throwError(std::string(fnName) + ": brotensor init failed: " + initErr);
         return false;
     }
     dev = brotensor::default_device();

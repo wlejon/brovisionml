@@ -63,23 +63,24 @@ static Value runDepthEstimator(DepthEstimatorWrapper* w, std::span<const Value> 
     int width = input.width, height = input.height;
     std::vector<float> depth;
     brotensor::Tensor devTensor;
-    try {
-        brotensor::DeviceScope scope(w->device);
-        if (outMode == VisionOutputMode::Host) {
-            auto dm = w->estimator->estimate(input);
-            depth = std::move(dm.depth);
-            width = dm.width;
-            height = dm.height;
-        } else {
-            devTensor = w->estimator->estimate_tensor(input);
-            height = devTensor.rows;
-            width = devTensor.cols;
-            if (outMode == VisionOutputMode::Both) {
-                depth = devTensor.to_host_vector();
+    std::string runErr;
+    if (!runVisionCpp(runErr, [&] {
+            brotensor::DeviceScope scope(w->device);
+            if (outMode == VisionOutputMode::Host) {
+                auto dm = w->estimator->estimate(input);
+                depth = std::move(dm.depth);
+                width = dm.width;
+                height = dm.height;
+            } else {
+                devTensor = w->estimator->estimate_tensor(input);
+                height = devTensor.rows;
+                width = devTensor.cols;
+                if (outMode == VisionOutputMode::Both) {
+                    depth = devTensor.to_host_vector();
+                }
             }
-        }
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("DepthEstimator estimate failed: ") + e.what());
+        })) {
+        return ev::throwError("DepthEstimator estimate failed: " + runErr);
     }
 
     if (outMode == VisionOutputMode::Tensor) {
@@ -184,25 +185,26 @@ static Value runNormalEstimator(NormalEstimatorWrapper* w, std::span<const Value
     int width = input.width, height = input.height;
     std::vector<float> normals;
     brotensor::Tensor devTensor;
-    try {
-        brotensor::DeviceScope scope(w->device);
-        if (outMode == VisionOutputMode::Host) {
-            auto nm = hasIntrinsics
-                          ? w->estimator->estimate(input, fx, fy, cx, cy)
-                          : w->estimator->estimate(input);
-            normals = std::move(nm.normals);
-            width = nm.width;
-            height = nm.height;
-        } else {
-            devTensor = hasIntrinsics
-                            ? w->estimator->estimate_tensor(input, fx, fy, cx, cy)
-                            : w->estimator->estimate_tensor(input);
-            if (outMode == VisionOutputMode::Both) {
-                normals = devTensor.to_host_vector();
+    std::string runErr;
+    if (!runVisionCpp(runErr, [&] {
+            brotensor::DeviceScope scope(w->device);
+            if (outMode == VisionOutputMode::Host) {
+                auto nm = hasIntrinsics
+                              ? w->estimator->estimate(input, fx, fy, cx, cy)
+                              : w->estimator->estimate(input);
+                normals = std::move(nm.normals);
+                width = nm.width;
+                height = nm.height;
+            } else {
+                devTensor = hasIntrinsics
+                                ? w->estimator->estimate_tensor(input, fx, fy, cx, cy)
+                                : w->estimator->estimate_tensor(input);
+                if (outMode == VisionOutputMode::Both) {
+                    normals = devTensor.to_host_vector();
+                }
             }
-        }
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("NormalEstimator estimate failed: ") + e.what());
+        })) {
+        return ev::throwError("NormalEstimator estimate failed: " + runErr);
     }
 
     if (outMode == VisionOutputMode::Tensor) {
@@ -427,20 +429,19 @@ static Value loadVisionDetector(const char* name, const HostClass& hostCls, std:
     auto w = std::make_unique<WrapperT>();
     w->path = path;
     w->device = dev;
-    try {
-        w->detector = std::make_unique<NetT>();
-        // Weights load on the host first; to() moves loaded weights.
-        if (std::filesystem::is_regular_file(path)) {
-            w->detector->load_file(path);
-        } else {
-            w->detector->load(path);
-        }
-        w->detector->to(dev);
-        w->loaded = true;
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string(name) + " failed: " + e.what());
-    } catch (...) {
-        return ev::throwError(std::string(name) + " failed: unknown error");
+    std::string loadErr;
+    if (!runVisionCpp(loadErr, [&] {
+            w->detector = std::make_unique<NetT>();
+            // Weights load on the host first; to() moves loaded weights.
+            if (std::filesystem::is_regular_file(path)) {
+                w->detector->load_file(path);
+            } else {
+                w->detector->load(path);
+            }
+            w->detector->to(dev);
+            w->loaded = true;
+        })) {
+        return ev::throwError(std::string(name) + " failed: " + loadErr);
     }
     return hostCls.createInstance(std::move(w));
 }
@@ -454,10 +455,9 @@ Value makeVisionNamespace() {
     });
 
     vision.def("init", 0, [](Value, std::span<const Value>) -> Value {
-        try {
-            brotensor::init();
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("bro.vision.init failed: ") + e.what());
+        std::string initErr;
+        if (!runVisionCpp(initErr, [] { brotensor::init(); })) {
+            return ev::throwError("bro.vision.init failed: " + initErr);
         }
         return ev::undefined();
     });
@@ -479,8 +479,10 @@ Value makeVisionNamespace() {
             w->iouThreshold = optFloat(args[1], "iouThreshold", w->iouThreshold);
         }
 
-        try {
-            if (w->taskName == "depth") {
+        std::string loadErr;
+        bool unrecognizedTask = false;
+        if (!runVisionCpp(loadErr, [&] {
+                if (w->taskName == "depth") {
                 auto dw = std::make_unique<DepthEstimatorWrapper>();
                 dw->path = path;
                 dw->device = w->device;
@@ -613,12 +615,13 @@ Value makeVisionNamespace() {
                 w->task = VisionTaskType::Birefnet;
                 w->loaded = true;
             } else {
-                return ev::throwError("VisionModel: unrecognized task type: " + w->taskName);
+                unrecognizedTask = true;
             }
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("loadModel failed: ") + e.what());
-        } catch (...) {
-            return ev::throwError("loadModel failed: unknown error");
+        })) {
+            return ev::throwError("loadModel failed: " + loadErr);
+        }
+        if (unrecognizedTask) {
+            return ev::throwError("VisionModel: unrecognized task type: " + w->taskName);
         }
 
         return g_visionModelClass.createInstance(std::move(w));
@@ -632,20 +635,19 @@ Value makeVisionNamespace() {
         auto w = std::make_unique<DepthEstimatorWrapper>();
         w->path = path;
         w->device = dev;
-        try {
-            w->estimator = std::make_unique<brovisionml::depth::DepthEstimator>(
-                brovisionml::depth::DepthAnythingConfig::v2_small());
-            if (std::filesystem::is_regular_file(path)) {
-                w->estimator->load_file(path);
-            } else {
-                w->estimator->load(path);
-            }
-            w->estimator->to(dev);
-            w->loaded = true;
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("loadDepth failed: ") + e.what());
-        } catch (...) {
-            return ev::throwError("loadDepth failed: unknown error");
+        std::string loadErr;
+        if (!runVisionCpp(loadErr, [&] {
+                w->estimator = std::make_unique<brovisionml::depth::DepthEstimator>(
+                    brovisionml::depth::DepthAnythingConfig::v2_small());
+                if (std::filesystem::is_regular_file(path)) {
+                    w->estimator->load_file(path);
+                } else {
+                    w->estimator->load(path);
+                }
+                w->estimator->to(dev);
+                w->loaded = true;
+            })) {
+            return ev::throwError("loadDepth failed: " + loadErr);
         }
         return g_depthEstimatorClass.createInstance(std::move(w));
     });
@@ -658,19 +660,18 @@ Value makeVisionNamespace() {
         auto w = std::make_unique<SamWrapper>();
         w->path = path;
         w->device = dev;
-        try {
-            w->sam = std::make_unique<brovisionml::sam::Sam>(brovisionml::sam::SamConfig::vit_b());
-            if (std::filesystem::is_regular_file(path)) {
-                w->sam->load_file(path);
-            } else {
-                w->sam->load(path);
-            }
-            w->sam->to(dev);
-            w->loaded = true;
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("loadSam failed: ") + e.what());
-        } catch (...) {
-            return ev::throwError("loadSam failed: unknown error");
+        std::string loadErr;
+        if (!runVisionCpp(loadErr, [&] {
+                w->sam = std::make_unique<brovisionml::sam::Sam>(brovisionml::sam::SamConfig::vit_b());
+                if (std::filesystem::is_regular_file(path)) {
+                    w->sam->load_file(path);
+                } else {
+                    w->sam->load(path);
+                }
+                w->sam->to(dev);
+                w->loaded = true;
+            })) {
+            return ev::throwError("loadSam failed: " + loadErr);
         }
         return g_samClass.createInstance(std::move(w));
     });
@@ -685,15 +686,14 @@ Value makeVisionNamespace() {
         auto w = std::make_unique<Sam2Wrapper>();
         w->path = path;
         w->device = dev;
-        try {
-            w->sam = std::make_shared<brovisionml::Sam2>();
-            w->sam->load(path);
-            w->sam->to(dev);
-            w->loaded = true;
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("loadSam2 failed: ") + e.what());
-        } catch (...) {
-            return ev::throwError("loadSam2 failed: unknown error");
+        std::string loadErr;
+        if (!runVisionCpp(loadErr, [&] {
+                w->sam = std::make_shared<brovisionml::Sam2>();
+                w->sam->load(path);
+                w->sam->to(dev);
+                w->loaded = true;
+            })) {
+            return ev::throwError("loadSam2 failed: " + loadErr);
         }
         return g_sam2Class.createInstance(std::move(w));
     });
@@ -706,19 +706,18 @@ Value makeVisionNamespace() {
         auto w = std::make_unique<NormalEstimatorWrapper>();
         w->path = path;
         w->device = dev;
-        try {
-            w->estimator = std::make_unique<brovisionml::dsine::NormalEstimator>();
-            if (std::filesystem::is_regular_file(path)) {
-                w->estimator->load_file(path);
-            } else {
-                w->estimator->load(path);
-            }
-            w->estimator->to(dev);
-            w->loaded = true;
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("loadNormal failed: ") + e.what());
-        } catch (...) {
-            return ev::throwError("loadNormal failed: unknown error");
+        std::string loadErr;
+        if (!runVisionCpp(loadErr, [&] {
+                w->estimator = std::make_unique<brovisionml::dsine::NormalEstimator>();
+                if (std::filesystem::is_regular_file(path)) {
+                    w->estimator->load_file(path);
+                } else {
+                    w->estimator->load(path);
+                }
+                w->estimator->to(dev);
+                w->loaded = true;
+            })) {
+            return ev::throwError("loadNormal failed: " + loadErr);
         }
         return g_normalEstimatorClass.createInstance(std::move(w));
     });
@@ -761,15 +760,14 @@ Value makeVisionNamespace() {
         if (w->modelSize <= 0 || w->modelSize % 32 != 0 || w->modelSize > 4096) {
             return ev::throwTypeError("loadBirefnet: opts.modelSize must be a positive multiple of 32 (at most 4096)");
         }
-        try {
-            w->net = std::make_unique<brovisionml::birefnet::BiRefNet>();
-            w->net->load(path);
-            w->net->to(dev);
-            w->loaded = true;
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("loadBirefnet failed: ") + e.what());
-        } catch (...) {
-            return ev::throwError("loadBirefnet failed: unknown error");
+        std::string loadErr;
+        if (!runVisionCpp(loadErr, [&] {
+                w->net = std::make_unique<brovisionml::birefnet::BiRefNet>();
+                w->net->load(path);
+                w->net->to(dev);
+                w->loaded = true;
+            })) {
+            return ev::throwError("loadBirefnet failed: " + loadErr);
         }
         return g_birefnetClass.createInstance(std::move(w));
     });

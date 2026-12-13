@@ -367,9 +367,8 @@ inline std::string optString(Value obj, const char* key, const std::string& def)
     return ev::isString(v) ? ev::toUtf8(v) : def;
 }
 
-// Both of these read `length` (an allocating call) and so leave `v` stale:
-// the caller must hold `v` in a Persistent or a rooted slot and re-read it.
 inline bool isJsArray(Value v) {
+    if (ev::isArray(v)) return true;
     if (!ev::isObject(v)) return false;
     Value lenV = ev::getProperty(v, "length");
     return !ev::isUndefined(lenV) && !ev::isObject(lenV);
@@ -381,6 +380,31 @@ inline uint32_t getJsArrayLength(Value v) {
     if (ev::isUndefined(lenV) || ev::isObject(lenV)) return 0;
     double d = ev::toDouble(lenV);
     return (std::isfinite(d) && d > 0.0) ? static_cast<uint32_t>(std::min(d, 4294967295.0)) : 0;
+}
+
+// Run a C++ vision operation and capture std::exception messages without
+// calling ev::throwError inside a catch block (and without catching ...
+// which would swallow BrassException from JS errors).
+template <typename Fn>
+inline bool runVisionCpp(std::string& errOut, Fn&& fn) {
+    try {
+        fn();
+        return true;
+    } catch (const std::exception& e) {
+        errOut = e.what();
+        return false;
+    }
+}
+
+template <typename Fn>
+inline Value callVisionOp(const std::string& prefix, Fn&& fn) {
+    std::string errMsg;
+    try {
+        return fn();
+    } catch (const std::exception& e) {
+        errMsg = e.what();
+    }
+    return ev::throwError(prefix + errMsg);
 }
 
 // Prototype decoration is split across translation units so each file stays

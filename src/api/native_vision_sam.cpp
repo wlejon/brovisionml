@@ -138,11 +138,12 @@ Value samSetImage(Value thisVal, std::span<const Value> args) {
     w->imageH = input.height;
     w->hasImage = true;
     if (w->loaded && w->sam) {
-        try {
-            brotensor::DeviceScope scope(w->device);
-            w->sam->set_image(input);
-        } catch (const std::exception& e) {
-            return ev::throwError(std::string("setImage failed: ") + e.what());
+        std::string setErr;
+        if (!runVisionCpp(setErr, [&] {
+                brotensor::DeviceScope scope(w->device);
+                w->sam->set_image(input);
+            })) {
+            return ev::throwError("setImage failed: " + setErr);
         }
     }
     return ev::undefined();
@@ -187,7 +188,7 @@ static Value samSegmentDirect(SamWrapper* w, std::span<const Value> args) {
         return ev::throwError("segment: call setImage() before segment()");
     }
 
-    try {
+    return callVisionOp("segment failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
         if (outMode == VisionOutputMode::Host) {
             auto seg = w->sam->segment(points, labels, boxes, multimask);
@@ -221,11 +222,9 @@ static Value samSegmentDirect(SamWrapper* w, std::span<const Value> args) {
         seg.logits = dseg.logits.to_host_vector();
         ev::Persistent out(buildSegmentation(seg));
         ev::Persistent tv(brotensor::api::createGpuTensorValue(std::move(dseg.logits)));
-        ev::setProperty(out.get(), "tensor", tv.get());
+        out.set(ev::setProperty(out.get(), "tensor", tv.get()));
         return out.get();
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("segment failed: ") + e.what());
-    }
+    });
 }
 
 Value samSegment(Value thisVal, std::span<const Value> args) {
@@ -276,12 +275,13 @@ static Value samSegmentEverythingDirect(SamWrapper* w, std::span<const Value> ar
     }
 
     std::vector<brovisionml::sam::GeneratedMask> masks;
-    try {
-        brotensor::DeviceScope scope(w->device);
-        brovisionml::sam::AutomaticMaskGenerator gen(*w->sam, cfg);
-        masks = gen.generate(input);
-    } catch (const std::exception& e) {
-        return ev::throwError(std::string("segmentEverything failed: ") + e.what());
+    std::string runErr;
+    if (!runVisionCpp(runErr, [&] {
+            brotensor::DeviceScope scope(w->device);
+            brovisionml::sam::AutomaticMaskGenerator gen(*w->sam, cfg);
+            masks = gen.generate(input);
+        })) {
+        return ev::throwError("segmentEverything failed: " + runErr);
     }
     // generate() leaves its own image cached on the model.
     w->hasImage = true;
@@ -347,14 +347,15 @@ Value runSamSegment(SamWrapper* w, std::span<const Value> args) {
                 hasPrompt = isJsArray(bv.get());
             }
             if (hasPrompt) {
-                try {
-                    brotensor::DeviceScope scope(w->device);
-                    w->sam->set_image(input);
-                    w->hasImage = true;
-                    w->imageW = inW;
-                    w->imageH = inH;
-                } catch (const std::exception& e) {
-                    return ev::throwError(std::string("Sam setImage failed: ") + e.what());
+                std::string setErr;
+                if (!runVisionCpp(setErr, [&] {
+                        brotensor::DeviceScope scope(w->device);
+                        w->sam->set_image(input);
+                        w->hasImage = true;
+                        w->imageW = inW;
+                        w->imageH = inH;
+                    })) {
+                    return ev::throwError("Sam setImage failed: " + setErr);
                 }
                 std::span<const Value> promptArgs = args.subspan(1);
                 return samSegmentDirect(w, promptArgs);
