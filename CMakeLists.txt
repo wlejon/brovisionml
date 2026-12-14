@@ -140,6 +140,8 @@ target_sources(brovisionml PRIVATE
     src/owlv2_tokenizer.cpp
     src/owlv2_preprocess.cpp
     src/owlv2.cpp
+    src/face_graph.cpp
+    src/face_tracker.cpp
 )
 
 # --- Install ---

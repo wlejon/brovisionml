@@ -840,6 +840,9 @@ Value makeVisionNamespace() {
     // OWLv2 detector (native_vision_owlv2.cpp)
     mountOwlv2(vision);
 
+    // Face / landmark / 52-blendshape / 3D head-pose tracker (native_vision_face.cpp)
+    mountFaceTracker(vision);
+
     // Ops and helpers
     mountVisionOps(vision);
 
