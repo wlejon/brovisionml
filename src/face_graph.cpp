@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 
 namespace brovisionml::face {
@@ -25,8 +27,16 @@ brotensor::Tensor loadTensor2D(const brotensor::safetensors::File& st, const std
     const auto& tv = st.get(key);
     if (tv.dtype != brotensor::safetensors::Dtype::F32)
         throw std::runtime_error("face_graph: expected F32 tensor for " + key);
-    if (rows <= 0) rows = static_cast<int>(tv.numel());
+    const std::int64_t n = tv.numel();
+    if (n < 0 || n > std::numeric_limits<int>::max()) {
+        throw std::runtime_error("face_graph: invalid element count for " + key);
+    }
+    if (rows <= 0) rows = static_cast<int>(n);
     if (cols <= 0) cols = 1;
+    if (rows < 0 || cols < 0 ||
+        static_cast<std::int64_t>(rows) * static_cast<std::int64_t>(cols) != n) {
+        throw std::runtime_error("face_graph: tensor shape mismatch for " + key);
+    }
     brotensor::DeviceScope cpuScope(brotensor::Device::CPU);
     return brotensor::Tensor::from_host(reinterpret_cast<const float*>(tv.data), rows, cols);
 }
@@ -110,7 +120,14 @@ void CnnGraph::load(const brotensor::json::Value& j, const brotensor::safetensor
             op.c_in = static_cast<int>(jo.at("c_in").as_number());
             op.c_out = static_cast<int>(jo.at("c_out").as_number());
             op.fuse_relu = (jo.at("act").as_string() == "RELU");
-            op.weight = loadTensor2D(st, jo.at("w").as_string(), op.c_out, op.c_in * op.kh * op.kw);
+            if (op.c_in <= 0 || op.c_out <= 0 || op.kh <= 0 || op.kw <= 0) {
+                throw std::runtime_error("face_graph: invalid CONV_2D dimensions");
+            }
+            const std::int64_t w_cols = static_cast<std::int64_t>(op.c_in) * op.kh * op.kw;
+            if (w_cols > std::numeric_limits<int>::max()) {
+                throw std::runtime_error("face_graph: CONV_2D weight dimensions overflow");
+            }
+            op.weight = loadTensor2D(st, jo.at("w").as_string(), op.c_out, static_cast<int>(w_cols));
             if (jo.contains("b")) {
                 op.bias = loadTensor2D(st, jo.at("b").as_string(), op.c_out, 1);
                 op.has_bias = true;
@@ -125,7 +142,14 @@ void CnnGraph::load(const brotensor::json::Value& j, const brotensor::safetensor
             op.c_in = static_cast<int>(jo.at("c").as_number());
             op.c_out = op.c_in;
             op.fuse_relu = (jo.at("act").as_string() == "RELU");
-            op.weight = loadTensor2D(st, jo.at("w").as_string(), op.c_out, op.kh * op.kw);
+            if (op.c_out <= 0 || op.kh <= 0 || op.kw <= 0) {
+                throw std::runtime_error("face_graph: invalid DEPTHWISE_CONV_2D dimensions");
+            }
+            const std::int64_t w_cols = static_cast<std::int64_t>(op.kh) * op.kw;
+            if (w_cols > std::numeric_limits<int>::max()) {
+                throw std::runtime_error("face_graph: DEPTHWISE_CONV_2D weight dimensions overflow");
+            }
+            op.weight = loadTensor2D(st, jo.at("w").as_string(), op.c_out, static_cast<int>(w_cols));
             if (jo.contains("b")) {
                 op.bias = loadTensor2D(st, jo.at("b").as_string(), op.c_out, 1);
                 op.has_bias = true;
@@ -150,6 +174,9 @@ void CnnGraph::load(const brotensor::json::Value& j, const brotensor::safetensor
         } else if (kind == "PAD") {
             op.kind = CnnOpKind::PadChannel;
             const auto& p = jo.at("paddings").as_array();
+            if (p.size() < 4 || !p[3].is_array() || p[3].as_array().size() < 2) {
+                throw std::runtime_error("face_graph: malformed PAD paddings array");
+            }
             op.pad_c_right = static_cast<int>(p[3].as_array()[1].as_number());
         } else if (kind == "LOGISTIC") {
             op.kind = CnnOpKind::Logistic;

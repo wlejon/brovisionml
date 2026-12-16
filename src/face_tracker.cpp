@@ -424,6 +424,9 @@ void FaceTracker::load(const std::string& dir) {
         if (geo.contains("canonical_xyz")) {
             for (const auto& pt : geo.at("canonical_xyz").as_array()) {
                 const auto& a = pt.as_array();
+                if (a.size() < 3) {
+                    throw std::runtime_error("FaceTracker: canonical_xyz entry has fewer than 3 elements");
+                }
                 impl_->canonical_xyz.push_back({
                     static_cast<float>(a[0].as_number()),
                     static_cast<float>(a[1].as_number()),
@@ -434,6 +437,9 @@ void FaceTracker::load(const std::string& dir) {
         if (geo.contains("procrustes_basis")) {
             for (const auto& entry : geo.at("procrustes_basis").as_array()) {
                 const auto& a = entry.as_array();
+                if (a.size() < 2) {
+                    throw std::runtime_error("FaceTracker: procrustes_basis entry has fewer than 2 elements");
+                }
                 impl_->procrustes_basis.push_back({
                     static_cast<int>(a[0].as_number()),
                     static_cast<float>(a[1].as_number()),

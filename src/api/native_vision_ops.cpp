@@ -718,13 +718,18 @@ static Value js_rasterizeMask(Value, std::span<const Value> args) {
         }
     } else if (isJsArray(args[0])) {
         // Polygon point list [{x, y}, ...]
-        uint32_t polyLen = getJsArrayLength(args[0]);
+        ev::Persistent polyArr(args[0]);
+        uint32_t polyLen = getJsArrayLength(polyArr.get());
+        constexpr uint32_t kMaxPolyPoints = 1u << 20;
+        if (polyLen > kMaxPolyPoints) {
+            return ev::throwRangeError("bro.vision.rasterizeMask: polygon point count exceeds limit");
+        }
         std::vector<std::pair<float, float>> poly;
-        poly.reserve(polyLen);
+        poly.reserve(std::min<uint32_t>(polyLen, 4096));
         for (uint32_t i = 0; i < polyLen; ++i) {
             // Two reads off each point: the second must not go through a
             // copy the first may have moved.
-            ev::Persistent p(ev::getElement(args[0], i));
+            ev::Persistent p(ev::getElement(polyArr.get(), i));
             if (ev::isObject(p.get())) {
                 const float px = optFloat(p.get(), "x", 0.0f);
                 const float py = optFloat(p.get(), "y", 0.0f);
