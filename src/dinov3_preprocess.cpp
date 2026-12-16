@@ -5,6 +5,8 @@
 #include "broimage/normalize.h"
 #include "broimage/presets.h"
 
+#include <climits>
+#include <cstdint>
 #include <stdexcept>
 #include <vector>
 
@@ -21,18 +23,22 @@ PreprocessedImage preprocess(const uint8_t* rgb, int w, int h, int channels,
     if (resolution <= 0 || resolution % patch_size != 0)
         throw std::runtime_error(
             "dinov3::preprocess: resolution must be a positive multiple of patch_size");
+    if (static_cast<int64_t>(w) * h > (1LL << 28) ||
+        static_cast<int64_t>(resolution) * resolution > INT_MAX / 3)
+        throw std::runtime_error("dinov3::preprocess: dimensions too large");
 
     // 1. Compact to packed RGB (drop alpha; broadcast gray) so resize/normalize
     //    operate on exactly the 3 channels the model wants.
-    std::vector<uint8_t> rgb3(static_cast<size_t>(w) * h * 3);
-    for (int i = 0; i < w * h; ++i) {
-        const uint8_t* src = rgb + static_cast<size_t>(i) * channels;
+    const size_t total_px = static_cast<size_t>(w) * h;
+    std::vector<uint8_t> rgb3(total_px * 3);
+    for (size_t i = 0; i < total_px; ++i) {
+        const uint8_t* src = rgb + i * channels;
         uint8_t r, g, b;
         if (channels == 1) { r = g = b = src[0]; }
         else               { r = src[0]; g = src[1]; b = src[2]; }
-        rgb3[static_cast<size_t>(i) * 3 + 0] = r;
-        rgb3[static_cast<size_t>(i) * 3 + 1] = g;
-        rgb3[static_cast<size_t>(i) * 3 + 2] = b;
+        rgb3[i * 3 + 0] = r;
+        rgb3[i * 3 + 1] = g;
+        rgb3[i * 3 + 2] = b;
     }
 
     // 2. Square bicubic resize (Catmull-Rom == PIL BICUBIC). Straight stretch to

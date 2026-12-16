@@ -477,7 +477,12 @@ std::vector<Detection> Detector::decode(const Predictions& pred, const Pixels& p
         cand.push_back(d);
     }
     std::stable_sort(cand.begin(), cand.end(),
-                     [](const Detection& a, const Detection& b) { return a.score > b.score; });
+                     [](const Detection& a, const Detection& b) {
+                         const bool na = std::isnan(a.score), nb = std::isnan(b.score);
+                         if (na != nb) return !na;
+                         if (na) return false;
+                         return a.score > b.score;
+                     });
     const bool nms = opts.nms_iou > 0.f && opts.nms_iou < 1.f;
     std::vector<Detection> keep;
     for (const Detection& d : cand) {

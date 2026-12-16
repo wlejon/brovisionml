@@ -105,20 +105,22 @@ Value owlDetect(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("Owlv2.detect(image, { queries }): options with queries required");
     if (!w->det) return ev::throwError("Owlv2.detect: model is disposed");
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args[1]);
     std::vector<std::string> queries;
     std::string err;
     {
-        ev::Persistent q(ev::getProperty(args[1], "queries"));
+        ev::Persistent q(ev::getProperty(optsP.get(), "queries"));
         if (!readQueries(q.get(), queries, err)) return ev::throwTypeError("Owlv2.detect: " + err);
     }
     brovisionml::owlv2::DetectOptions o;
-    o.threshold = optFloat(args[1], "threshold", o.threshold);
-    o.nms_iou = optFloat(args[1], "nms", o.nms_iou);
-    o.max_detections = optInt(args[1], "maxDetections", o.max_detections);
+    o.threshold = optFloat(optsP.get(), "threshold", o.threshold);
+    o.nms_iou = optFloat(optsP.get(), "nms", o.nms_iou);
+    o.max_detections = optInt(optsP.get(), "maxDetections", o.max_detections);
     if (o.max_detections < 1) return ev::throwRangeError("Owlv2.detect: maxDetections must be >= 1");
 
     ImageInput input;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err, /*allow3chHost=*/true)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err, /*allow3chHost=*/true)) {
         return ev::throwTypeError("Owlv2.detect: " + err);
     }
 
@@ -179,6 +181,7 @@ void mountOwlv2(ObjectBuilder& vision) {
     vision.def("loadOwlv2", 2, [](Value, std::span<const Value> args) -> Value {
         if (args.empty() || !ev::isString(args[0]))
             return ev::throwTypeError("bro.vision.loadOwlv2: path is required (a directory)");
+        ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
         const std::string path = resolvePath(ev::toUtf8(args[0]));
         if (PathRefusal r = checkReadAccess(path)) return throwRefusal(r);
         std::error_code ec;
@@ -186,7 +189,7 @@ void mountOwlv2(ObjectBuilder& vision) {
             return ev::throwError("loadOwlv2 failed: model dir not found: " + path);
         brotensor::Device dev = brotensor::Device::CPU;
         Value thrown;
-        if (!resolveDevice("bro.vision.loadOwlv2", args.size() > 1 ? args[1] : ev::undefined(), dev, thrown))
+        if (!resolveDevice("bro.vision.loadOwlv2", optsP.get(), dev, thrown))
             return thrown;
         auto w = std::make_unique<Owlv2Wrapper>();
         w->path = path;

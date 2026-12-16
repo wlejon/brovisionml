@@ -2,7 +2,9 @@
 
 #include "broimage/geometric.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -47,17 +49,28 @@ std::vector<uint8_t> resize_to_detect(const uint8_t* rgb, int w, int h,
     if (channels != 1 && channels != 3 && channels != 4)
         fail("channels must be 1, 3, or 4");
     if (detect_resolution <= 0) fail("detect_resolution must be positive");
-
-    std::vector<uint8_t> rgb3 = to_rgb3(rgb, w, h, channels);
+    const int64_t in_pixels = static_cast<int64_t>(w) * h;
+    if (in_pixels > std::numeric_limits<int>::max() / 3)
+        fail("image dimensions overflow");
 
     // resize_image: scale so the shorter side == resolution, rounded to a
     // multiple of 64. Lanczos on upscale (k>1), Area on downscale.
     const double k = static_cast<double>(detect_resolution) /
                      static_cast<double>(std::min(h, w));
-    int H = static_cast<int>(std::lround(h * k / 64.0)) * 64;
-    int W = static_cast<int>(std::lround(w * k / 64.0)) * 64;
+    const double h_blocks = std::round(h * k / 64.0);
+    const double w_blocks = std::round(w * k / 64.0);
+    if (!std::isfinite(h_blocks) || !std::isfinite(w_blocks) ||
+        h_blocks > (std::numeric_limits<int>::max() / 64) ||
+        w_blocks > (std::numeric_limits<int>::max() / 64))
+        fail("resized dimensions overflow");
+    int H = static_cast<int>(h_blocks) * 64;
+    int W = static_cast<int>(w_blocks) * 64;
     if (H < 64) H = 64;
     if (W < 64) W = 64;
+    if (static_cast<int64_t>(W) * H > std::numeric_limits<int>::max() / 3)
+        fail("resized image area overflow");
+
+    std::vector<uint8_t> rgb3 = to_rgb3(rgb, w, h, channels);
 
     out_w = W;
     out_h = H;
@@ -76,13 +89,36 @@ PreprocessedImage preprocess_from_detect(const uint8_t* rgb_detect,
                                          int detect_w, int detect_h) {
     if (!rgb_detect || detect_w <= 0 || detect_h <= 0)
         fail("zero-size detect image");
+    if (static_cast<int64_t>(detect_w) * detect_h > std::numeric_limits<int>::max() / 3)
+        fail("detect image dimensions overflow");
 
     const int H = detect_h, W = detect_w;
+
+    // scale = 0.5 * 368 / H; imageToTest dims = round(dim * scale).
+    const float scale = 0.5f * 368.0f / static_cast<float>(H);
+    const double tH_d = std::round(H * static_cast<double>(scale));
+    const double tW_d = std::round(W * static_cast<double>(scale));
+    if (!std::isfinite(tH_d) || !std::isfinite(tW_d) ||
+        tH_d > std::numeric_limits<int>::max() - 8 ||
+        tW_d > std::numeric_limits<int>::max() - 8)
+        fail("scaled test dimensions overflow");
+    const int tH = std::max(1, static_cast<int>(tH_d));
+    const int tW = std::max(1, static_cast<int>(tW_d));
+
+    // padRightDownCorner(stride=8, padValue=128): pad bottom+right to a multiple
+    // of 8 with the constant 128 (pixel space).
+    const int stride = 8;
+    const int pad_down = (tH % stride == 0) ? 0 : stride - (tH % stride);
+    const int pad_right = (tW % stride == 0) ? 0 : stride - (tW % stride);
+    const int Hp = tH + pad_down;
+    const int Wp = tW + pad_right;
+    if (static_cast<int64_t>(Hp) * Wp > std::numeric_limits<int>::max() / 3)
+        fail("padded test image dimensions overflow");
 
     // Promote the detect-res RGB to float (cv2 works in float for the resize),
     // flipping RGB->BGR so the channel order fed to conv1_1 is B,G,R.
     std::vector<float> bgr(static_cast<std::size_t>(W) * H * 3);
-    for (int i = 0; i < W * H; ++i) {
+    for (int64_t i = 0; i < static_cast<int64_t>(W) * H; ++i) {
         bgr[static_cast<std::size_t>(i) * 3 + 0] =
             static_cast<float>(rgb_detect[static_cast<std::size_t>(i) * 3 + 2]);  // B
         bgr[static_cast<std::size_t>(i) * 3 + 1] =
@@ -90,11 +126,6 @@ PreprocessedImage preprocess_from_detect(const uint8_t* rgb_detect,
         bgr[static_cast<std::size_t>(i) * 3 + 2] =
             static_cast<float>(rgb_detect[static_cast<std::size_t>(i) * 3 + 0]);  // R
     }
-
-    // scale = 0.5 * 368 / H; imageToTest dims = round(dim * scale).
-    const float scale = 0.5f * 368.0f / static_cast<float>(H);
-    const int tH = static_cast<int>(std::lround(H * static_cast<double>(scale)));
-    const int tW = static_cast<int>(std::lround(W * static_cast<double>(scale)));
 
     // smart_resize_k: Area on downscale (k<1), Lanczos otherwise. For scale ~0.5
     // this is always a downscale.
@@ -106,14 +137,6 @@ PreprocessedImage preprocess_from_detect(const uint8_t* rgb_detect,
             (sk < 1.0) ? broimage::Filter::Area : broimage::Filter::Lanczos3;
         broimage::resize_hwc_f32(bgr.data(), W, H, 3, test.data(), tW, tH, filt);
     }
-
-    // padRightDownCorner(stride=8, padValue=128): pad bottom+right to a multiple
-    // of 8 with the constant 128 (pixel space).
-    const int stride = 8;
-    const int pad_down = (tH % stride == 0) ? 0 : stride - (tH % stride);
-    const int pad_right = (tW % stride == 0) ? 0 : stride - (tW % stride);
-    const int Hp = tH + pad_down;
-    const int Wp = tW + pad_right;
 
     // Normalize im = padded/256 - 0.5, transpose HWC(BGR)->CHW, batch 1.
     const std::size_t plane = static_cast<std::size_t>(Hp) * Wp;

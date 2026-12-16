@@ -326,7 +326,12 @@ struct FaceTracker::Impl {
         if (cands.empty()) return {};
 
         std::sort(cands.begin(), cands.end(),
-                  [](const FaceDet& a, const FaceDet& b) { return a.score > b.score; });
+                  [](const FaceDet& a, const FaceDet& b) {
+                      const bool na = std::isnan(a.score), nb = std::isnan(b.score);
+                      if (na != nb) return !na;
+                      if (na) return false;
+                      return a.score > b.score;
+                  });
 
         // Weighted NMS on top cluster
         FaceDet best{};

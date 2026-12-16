@@ -223,15 +223,16 @@ Value sam2SetImage(Value thisVal, std::span<const Value> args) {
 Value sam2SegmentFn(Value thisVal, std::span<const Value> args) {
     auto* w = sam2Self(thisVal);
     if (!w) return ev::throwTypeError("Sam2.prototype.segment: not a Sam2 instance");
+    ev::Persistent arg0P(args.empty() ? ev::undefined() : args[0]);
     brovisionml::Sam2Prompt prompt;
     std::string err;
-    if (!readSam2Prompt(args.empty() ? ev::undefined() : args[0], prompt, err))
+    if (!readSam2Prompt(arg0P.get(), prompt, err))
         return ev::throwTypeError("segment: " + err);
-    const bool multimask = optBool(args[0], "multimask", true);
-    const VisionOutputMode outMode = parseVisionOutputMode(args[0]);
+    const bool multimask = optBool(arg0P.get(), "multimask", true);
+    const VisionOutputMode outMode = parseVisionOutputMode(arg0P.get());
     std::vector<float> maskInput;
     {
-        ev::Persistent mv(ev::getProperty(args[0], "maskInput"));
+        ev::Persistent mv(ev::getProperty(arg0P.get(), "maskInput"));
         const float* d = nullptr;
         size_t n = 0;
         if (readFloat32Array(mv.get(), d, n) && d) maskInput.assign(d, d + n);
@@ -333,11 +334,13 @@ Value trkAddFrame(Value thisVal, std::span<const Value> args) {
 Value trkPrompt(Value thisVal, std::span<const Value> args) {
     auto* t = sam2TrackerSelf(thisVal);
     if (!t) return ev::throwTypeError("Sam2Tracker.prototype.prompt: not a Sam2Tracker");
+    ev::Persistent arg0P(args.empty() ? ev::undefined() : args[0]);
+    ev::Persistent arg1P(args.size() > 1 ? args[1] : ev::undefined());
     std::string err;
-    const int f = frameArg(t, args.empty() ? ev::undefined() : args[0], err);
+    const int f = frameArg(t, arg0P.get(), err);
     if (f < 0) return ev::throwRangeError("prompt: " + err);
     brovisionml::Sam2Prompt prompt;
-    if (!readSam2Prompt(args.size() > 1 ? args[1] : ev::undefined(), prompt, err))
+    if (!readSam2Prompt(arg1P.get(), prompt, err))
         return ev::throwTypeError("prompt: " + err);
     return callVisionOp("prompt failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(t->device);
@@ -348,10 +351,12 @@ Value trkPrompt(Value thisVal, std::span<const Value> args) {
 Value trkTrack(Value thisVal, std::span<const Value> args) {
     auto* t = sam2TrackerSelf(thisVal);
     if (!t) return ev::throwTypeError("Sam2Tracker.prototype.track: not a Sam2Tracker");
+    ev::Persistent arg0P(args.empty() ? ev::undefined() : args[0]);
+    ev::Persistent arg1P(args.size() > 1 ? args[1] : ev::undefined());
     std::string err;
-    const int f = frameArg(t, args.empty() ? ev::undefined() : args[0], err);
+    const int f = frameArg(t, arg0P.get(), err);
     if (f < 0) return ev::throwRangeError("track: " + err);
-    const bool reverse = args.size() > 1 && optBool(args[1], "reverse", false);
+    const bool reverse = !ev::isUndefined(arg1P.get()) && optBool(arg1P.get(), "reverse", false);
     return callVisionOp("track failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(t->device);
         return buildSam2Frame(t->tracker->track(f, reverse));

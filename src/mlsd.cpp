@@ -429,7 +429,11 @@ LineMap MLSDdetector::decode_tpmap(const TpMap& tp, int w, int h) const {
     const int K = std::min(cfg_.topk, plane);
     std::partial_sort(order.begin(), order.begin() + K, order.end(),
                       [&](int a, int b) {
-                          if (masked[a] != masked[b]) return masked[a] > masked[b];
+                          const float ma = masked[a], mb = masked[b];
+                          const bool na = std::isnan(ma), nb = std::isnan(mb);
+                          if (na != nb) return !na;
+                          if (na) return a < b;
+                          if (ma != mb) return ma > mb;
                           return a < b;
                       });
 

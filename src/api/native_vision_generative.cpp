@@ -219,11 +219,13 @@ Value sgSynthesize(Value thisVal, std::span<const Value> args) {
         return ev::throwTypeError("synthesize(w, opts?): w Float32Array required");
     }
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
     std::vector<float> win;
     {
         const float* data = nullptr;
         size_t count = 0;
-        if (!readFloat32Array(args[0], data, count) || !data) {
+        if (!readFloat32Array(arg0P.get(), data, count) || !data) {
             return ev::throwTypeError("synthesize: w must be a Float32Array");
         }
         win.assign(data, data + count);
@@ -235,7 +237,7 @@ Value sgSynthesize(Value thisVal, std::span<const Value> args) {
     }
 
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        !ev::isUndefined(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
 
     return callVisionOp("synthesize failed: ", [&]() -> Value {
         brotensor::DeviceScope scope(w->device);
@@ -274,9 +276,12 @@ Value sgInvert(Value thisVal, std::span<const Value> args) {
     if (!w) return ev::throwTypeError("StyleGAN3.prototype.invert: not a generator");
     if (args.empty()) return ev::throwTypeError("invert(image, opts?): image required");
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent opts(args.size() > 1 ? args[1] : ev::undefined());
+
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("invert: ") + err);
     }
     if (input.width != w->imgResolution || input.height != w->imgResolution) {
@@ -285,8 +290,6 @@ Value sgInvert(Value thisVal, std::span<const Value> args) {
             "resize the source first");
     }
 
-    // Rooted: every helper below does a getProperty, which may move it.
-    ev::Persistent opts(args.size() > 1 ? args[1] : ev::undefined());
     int steps = 350;
     float lr = 0.05f, regW = 0.0f, initNoise = 0.0f;
     intProp(opts.get(), "steps", steps);
@@ -352,16 +355,19 @@ Value runBirefnet(BirefnetWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("removeBackground(image, opts?): image required");
     }
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
+
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("removeBackground: ") + err);
     }
 
     int modelSize = w->modelSize;
-    if (args.size() > 1) intProp(args[1], "modelSize", modelSize);
+    if (!ev::isUndefined(optsP.get())) intProp(optsP.get(), "modelSize", modelSize);
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        !ev::isUndefined(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
     if (modelSize <= 0 || modelSize % 32 != 0 || modelSize > 4096) {
         return ev::throwTypeError("removeBackground: opts.modelSize must be a positive multiple of 32 (at most 4096)");
     }

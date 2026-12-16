@@ -4,6 +4,7 @@
 #include "broimage/preproc.h"
 #include "broimage/preproc_jit.h"
 
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -17,10 +18,15 @@ PreprocessedImage preprocess(const uint8_t* rgb, int w, int h, int channels,
         throw std::runtime_error("mlsd::preprocess: channels must be 1, 3, or 4");
     if (model_size <= 0)
         throw std::runtime_error("mlsd::preprocess: model_size must be positive");
+    const int64_t in_pixels = static_cast<int64_t>(w) * h;
+    const int64_t out_plane = static_cast<int64_t>(model_size) * model_size;
+    if (in_pixels > std::numeric_limits<int>::max() / 3 ||
+        out_plane > std::numeric_limits<int>::max() / 4)
+        throw std::runtime_error("mlsd::preprocess: dimensions overflow");
 
     // 1. Compact to packed RGB.
-    std::vector<uint8_t> rgb3(static_cast<size_t>(w) * h * 3);
-    for (int i = 0; i < w * h; ++i) {
+    std::vector<uint8_t> rgb3(static_cast<size_t>(in_pixels) * 3);
+    for (int64_t i = 0; i < in_pixels; ++i) {
         const uint8_t* src = rgb + static_cast<size_t>(i) * channels;
         uint8_t r, g, b;
         if (channels == 1) { r = g = b = src[0]; }

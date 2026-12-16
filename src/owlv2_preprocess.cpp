@@ -63,6 +63,9 @@ int reflect(int i, int n) {
 Pixels preprocess(const uint8_t* pixels, int width, int height, int channels, int size) {
     if (!pixels || width <= 0 || height <= 0 || (channels != 3 && channels != 4) || size <= 0)
         throw std::runtime_error("owlv2::preprocess: bad image (needs 8-bit RGB or RGBA rows)");
+    if (static_cast<int64_t>(width) * height > (1LL << 28) ||
+        static_cast<int64_t>(size) * size > (INT32_MAX / 3))
+        throw std::runtime_error("owlv2::preprocess: dimensions too large");
     const int S = std::max(width, height);
 
     // The padded square in [0, 1], one plane per channel, read through this.

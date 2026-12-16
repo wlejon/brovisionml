@@ -169,7 +169,13 @@ std::vector<int> nms(const std::vector<Box>& boxes,
     std::vector<int> order(boxes.size());
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(),
-                     [&](int i, int j) { return scores[i] > scores[j]; });
+                     [&](int i, int j) {
+                         const float si = scores[i], sj = scores[j];
+                         const bool ni = std::isnan(si), nj = std::isnan(sj);
+                         if (ni != nj) return !ni;
+                         if (ni) return false;
+                         return si > sj;
+                     });
     std::vector<int> keep;
     for (int i : order) {
         bool suppressed = false;

@@ -10,6 +10,7 @@ function(brovisionml_add_test name)
 endfunction()
 
 brovisionml_add_test(brovisionml_test_smoke            test_smoke.cpp)
+brovisionml_add_test(brovisionml_test_adversarial      test_adversarial.cpp)
 brovisionml_add_test(brovisionml_test_gpu_image_preprocess test_gpu_image_preprocess.cpp)
 target_include_directories(brovisionml_test_gpu_image_preprocess PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../src")

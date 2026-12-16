@@ -6,6 +6,8 @@
 #include "broimage/normalize.h"
 #include "broimage/presets.h"
 
+#include <climits>
+#include <cstdint>
 #include <stdexcept>
 #include <vector>
 
@@ -13,6 +15,8 @@ namespace brovisionml::sam {
 
 void preprocess_shape(int w, int h, int input_size,
                       int& resized_w, int& resized_h) {
+    if (w <= 0 || h <= 0 || input_size <= 0)
+        throw std::runtime_error("sam::preprocess_shape: w, h, and input_size must be positive");
     // segment_anything ResizeLongestSide.get_preprocess_shape:
     //   scale = long_side / max(h, w); newh = h*scale; neww = w*scale;
     //   round to nearest int.
@@ -42,18 +46,22 @@ PreprocessedImage preprocess(const uint8_t* rgb, int w, int h, int channels,
         throw std::runtime_error("sam::preprocess: channels must be 1, 3, or 4");
     if (input_size <= 0)
         throw std::runtime_error("sam::preprocess: input_size must be positive");
+    if (static_cast<int64_t>(w) * h > (1LL << 28) ||
+        static_cast<int64_t>(input_size) * input_size > INT_MAX / 3)
+        throw std::runtime_error("sam::preprocess: dimensions too large");
 
     // 1. Compact to packed RGB (drop alpha; broadcast gray) so the resize and
     //    normalize work on exactly the 3 channels the model wants.
-    std::vector<uint8_t> rgb3(static_cast<size_t>(w) * h * 3);
-    for (int i = 0; i < w * h; ++i) {
-        const uint8_t* src = rgb + static_cast<size_t>(i) * channels;
+    const size_t total_px = static_cast<size_t>(w) * h;
+    std::vector<uint8_t> rgb3(total_px * 3);
+    for (size_t i = 0; i < total_px; ++i) {
+        const uint8_t* src = rgb + i * channels;
         uint8_t r, g, b;
         if (channels == 1) { r = g = b = src[0]; }
         else               { r = src[0]; g = src[1]; b = src[2]; }
-        rgb3[static_cast<size_t>(i) * 3 + 0] = r;
-        rgb3[static_cast<size_t>(i) * 3 + 1] = g;
-        rgb3[static_cast<size_t>(i) * 3 + 2] = b;
+        rgb3[i * 3 + 0] = r;
+        rgb3[i * 3 + 1] = g;
+        rgb3[i * 3 + 2] = b;
     }
 
     int new_w = 0, new_h = 0;

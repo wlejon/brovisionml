@@ -90,13 +90,15 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
     if (!w->backbone) return ev::throwError("encode: disposed");
     if (args.empty()) return ev::throwTypeError("encode(image, opts?): image required");
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
     int size = w->size;
-    if (args.size() > 1 && ev::isObject(args[1])) {
-        Value sv = ev::getProperty(args[1], "size");
+    if (ev::isObject(optsP.get())) {
+        Value sv = ev::getProperty(optsP.get(), "size");
         if (ev::isNumber(sv)) size = static_cast<int>(ev::toDouble(sv));
     }
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        !ev::isUndefined(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
     const int ps = w->backbone->config().patch_size;
     if (size <= 0 || size % ps != 0) {
         return ev::throwTypeError("encode: opts.size must be a positive multiple of patchSize");
@@ -104,7 +106,7 @@ Value v2Encode(Value thisVal, std::span<const Value> args) {
 
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("encode: ") + err);
     }
 
@@ -184,13 +186,15 @@ Value v3Encode(Value thisVal, std::span<const Value> args) {
     if (!w->backbone) return ev::throwError("encode: disposed");
     if (args.empty()) return ev::throwTypeError("encode(image, opts?): image required");
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
     int size = w->size;
-    if (args.size() > 1 && ev::isObject(args[1])) {
-        Value sv = ev::getProperty(args[1], "size");
+    if (ev::isObject(optsP.get())) {
+        Value sv = ev::getProperty(optsP.get(), "size");
         if (ev::isNumber(sv)) size = static_cast<int>(ev::toDouble(sv));
     }
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        !ev::isUndefined(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
     const int ps = w->backbone->config().patch_size;
     if (size <= 0 || size % ps != 0) {
         return ev::throwTypeError("encode: opts.size must be a positive multiple of patchSize");
@@ -198,7 +202,7 @@ Value v3Encode(Value thisVal, std::span<const Value> args) {
 
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("encode: ") + err);
     }
 

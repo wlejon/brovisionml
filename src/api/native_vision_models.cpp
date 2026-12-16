@@ -50,13 +50,15 @@ static Value runDepthEstimator(DepthEstimatorWrapper* w, std::span<const Value> 
         return ev::throwTypeError("DepthEstimator.estimate: image argument required");
     }
 
-    const bool invert = args.size() > 1 && optBool(args[1], "invert", false);
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
+    const bool invert = !ev::isUndefined(optsP.get()) && optBool(optsP.get(), "invert", false);
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        !ev::isUndefined(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
 
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("DepthEstimator.estimate: ") + err);
     }
 
@@ -158,27 +160,27 @@ static Value runNormalEstimator(NormalEstimatorWrapper* w, std::span<const Value
         return ev::throwTypeError("NormalEstimator.estimate: image argument required");
     }
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
     bool hasIntrinsics = false;
     float fx = 0.0f, fy = 0.0f, cx = 0.0f, cy = 0.0f;
-    if (args.size() > 1 && ev::isObject(args[1])) {
-        // Read straight off the rooted slot: a local copy of args[1] would be
-        // stale after the first getProperty.
-        Value fxv = ev::getProperty(args[1], "fx");
+    if (ev::isObject(optsP.get())) {
+        Value fxv = ev::getProperty(optsP.get(), "fx");
         if (ev::isNumber(fxv) && std::isfinite(ev::toDouble(fxv))) {
             hasIntrinsics = true;
             fx = static_cast<float>(ev::toDouble(fxv));
-            fy = optFloat(args[1], "fy", fy);
-            cx = optFloat(args[1], "cx", cx);
-            cy = optFloat(args[1], "cy", cy);
+            fy = optFloat(optsP.get(), "fy", fy);
+            cx = optFloat(optsP.get(), "cx", cx);
+            cy = optFloat(optsP.get(), "cy", cy);
         }
     }
 
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        ev::isObject(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
 
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("NormalEstimator.estimate: ") + err);
     }
 
@@ -463,6 +465,7 @@ Value makeVisionNamespace() {
     });
 
     vision.def("loadModel", 2, [](Value, std::span<const Value> args) -> Value {
+        ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
         std::string path;
         Value errVal;
         brotensor::Device dev = brotensor::Device::CPU;
@@ -473,10 +476,10 @@ Value makeVisionNamespace() {
         w->device = dev;
         w->loaded = false;
 
-        if (args.size() > 1 && ev::isObject(args[1])) {
-            w->taskName = optString(args[1], "type", w->taskName);
-            w->confThreshold = optFloat(args[1], "confThreshold", w->confThreshold);
-            w->iouThreshold = optFloat(args[1], "iouThreshold", w->iouThreshold);
+        if (ev::isObject(optsP.get())) {
+            w->taskName = optString(optsP.get(), "type", w->taskName);
+            w->confThreshold = optFloat(optsP.get(), "confThreshold", w->confThreshold);
+            w->iouThreshold = optFloat(optsP.get(), "iouThreshold", w->iouThreshold);
         }
 
         std::string loadErr;
@@ -748,6 +751,7 @@ Value makeVisionNamespace() {
     });
 
     vision.def("loadBirefnet", 2, [](Value, std::span<const Value> args) -> Value {
+        ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
         std::string path;
         Value errVal;
         brotensor::Device dev = brotensor::Device::CPU;
@@ -756,7 +760,7 @@ Value makeVisionNamespace() {
         auto w = std::make_unique<BirefnetWrapper>();
         w->path = path;
         w->device = dev;
-        if (args.size() > 1) w->modelSize = optInt(args[1], "modelSize", w->modelSize);
+        if (!ev::isUndefined(optsP.get())) w->modelSize = optInt(optsP.get(), "modelSize", w->modelSize);
         if (w->modelSize <= 0 || w->modelSize % 32 != 0 || w->modelSize > 4096) {
             return ev::throwTypeError("loadBirefnet: opts.modelSize must be a positive multiple of 32 (at most 4096)");
         }
@@ -773,6 +777,7 @@ Value makeVisionNamespace() {
     });
 
     vision.def("loadStyleGAN3", 2, [](Value, std::span<const Value> args) -> Value {
+        ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
         std::string path;
         Value errVal;
         brotensor::Device dev = brotensor::Device::CPU;
@@ -783,13 +788,14 @@ Value makeVisionNamespace() {
         w->device = dev;
         // Construct and load the Generator now, so generate() runs the model.
         std::string loadErr;
-        if (!loadStyleGAN3Generator(path, args.size() > 1 ? args[1] : ev::undefined(), *w, loadErr)) {
+        if (!loadStyleGAN3Generator(path, optsP.get(), *w, loadErr)) {
             return ev::throwError(loadErr);
         }
         return g_stylegan3Class.createInstance(std::move(w));
     });
 
     vision.def("loadDinov2", 2, [](Value, std::span<const Value> args) -> Value {
+        ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
         std::string path;
         Value errVal;
         brotensor::Device dev = brotensor::Device::CPU;
@@ -799,7 +805,7 @@ Value makeVisionNamespace() {
         w->path = path;
         w->device = dev;
         std::string loadErr;
-        if (!loadDinov2Backbone(path, args.size() > 1 ? args[1] : ev::undefined(), *w, loadErr)) {
+        if (!loadDinov2Backbone(path, optsP.get(), *w, loadErr)) {
             return ev::throwError("loadDinov2 failed: " + loadErr);
         }
         return g_dinov2Class.createInstance(std::move(w));

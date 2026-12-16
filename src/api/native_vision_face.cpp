@@ -38,15 +38,17 @@ Value faceDetect(Value thisVal, std::span<const Value> args) {
     if (!w->tracker) return ev::throwError("FaceTracker.detect: model is disposed");
     if (args.empty()) return ev::throwTypeError("FaceTracker.detect(image, [opts]): image required");
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() >= 2 ? args[1] : ev::undefined());
     bool forceDetect = false;
-    if (args.size() >= 2 && ev::isObject(args[1])) {
-        Value fd = ev::getProperty(args[1], "forceDetect");
+    if (ev::isObject(optsP.get())) {
+        Value fd = ev::getProperty(optsP.get(), "forceDetect");
         if (ev::isBool(fd)) forceDetect = ev::toBool(fd);
     }
 
     std::string err;
     ImageInput input;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err, /*allow3chHost=*/true)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err, /*allow3chHost=*/true)) {
         return ev::throwTypeError("FaceTracker.detect: " + err);
     }
 
@@ -148,16 +150,17 @@ void mountFaceTracker(ObjectBuilder& vision) {
         if (!std::filesystem::is_directory(path, ec))
             return ev::throwError("loadFaceTracker failed: model dir not found: " + path);
 
+        ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
         brotensor::Device dev = brotensor::Device::CPU;
         Value thrown;
-        if (!resolveDevice("bro.vision.loadFaceTracker", args.size() > 1 ? args[1] : ev::undefined(), dev, thrown))
+        if (!resolveDevice("bro.vision.loadFaceTracker", optsP.get(), dev, thrown))
             return thrown;
 
         brovisionml::face::FaceTrackerConfig cfg;
-        if (args.size() > 1 && ev::isObject(args[1])) {
-            cfg.min_detection_confidence = optFloat(args[1], "minDetectionConfidence", cfg.min_detection_confidence);
-            cfg.min_presence_confidence = optFloat(args[1], "minPresenceConfidence", cfg.min_presence_confidence);
-            Value ut = ev::getProperty(args[1], "useTemporalRoi");
+        if (ev::isObject(optsP.get())) {
+            cfg.min_detection_confidence = optFloat(optsP.get(), "minDetectionConfidence", cfg.min_detection_confidence);
+            cfg.min_presence_confidence = optFloat(optsP.get(), "minPresenceConfidence", cfg.min_presence_confidence);
+            Value ut = ev::getProperty(optsP.get(), "useTemporalRoi");
             if (ev::isBool(ut)) cfg.use_temporal_roi = ev::toBool(ut);
         }
 

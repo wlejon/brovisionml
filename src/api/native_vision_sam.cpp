@@ -243,22 +243,24 @@ static Value samSegmentEverythingDirect(SamWrapper* w, std::span<const Value> ar
         return ev::throwTypeError("segmentEverything(image, opts?): image required");
     }
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("segmentEverything: ") + err);
     }
     const int inW = input.width, inH = input.height;
 
     brovisionml::sam::AmgConfig cfg;
-    if (args.size() > 1 && ev::isObject(args[1])) {
-        cfg.points_per_side = optInt(args[1], "pointsPerSide", cfg.points_per_side);
-        cfg.points_per_batch = optInt(args[1], "pointsPerBatch", cfg.points_per_batch);
-        cfg.pred_iou_thresh = optFloat(args[1], "predIouThresh", cfg.pred_iou_thresh);
-        cfg.stability_score_thresh = optFloat(args[1], "stabilityThresh", cfg.stability_score_thresh);
-        cfg.box_nms_thresh = optFloat(args[1], "boxNmsThresh", cfg.box_nms_thresh);
-        cfg.crop_n_layers = optInt(args[1], "cropNLayers", cfg.crop_n_layers);
-        cfg.min_mask_region_area = optInt(args[1], "minMaskRegionArea", cfg.min_mask_region_area);
+    if (ev::isObject(optsP.get())) {
+        cfg.points_per_side = optInt(optsP.get(), "pointsPerSide", cfg.points_per_side);
+        cfg.points_per_batch = optInt(optsP.get(), "pointsPerBatch", cfg.points_per_batch);
+        cfg.pred_iou_thresh = optFloat(optsP.get(), "predIouThresh", cfg.pred_iou_thresh);
+        cfg.stability_score_thresh = optFloat(optsP.get(), "stabilityThresh", cfg.stability_score_thresh);
+        cfg.box_nms_thresh = optFloat(optsP.get(), "boxNmsThresh", cfg.box_nms_thresh);
+        cfg.crop_n_layers = optInt(optsP.get(), "cropNLayers", cfg.crop_n_layers);
+        cfg.min_mask_region_area = optInt(optsP.get(), "minMaskRegionArea", cfg.min_mask_region_area);
     }
     // The grid is pointsPerSide^2 prompts per crop and there are up to
     // 4^cropNLayers crops per layer: bound both before the generator sizes
@@ -332,18 +334,19 @@ Value runSamSegment(SamWrapper* w, std::span<const Value> args) {
     }
 
     ImageInput input;
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent arg1P(args.size() > 1 ? args[1] : ev::undefined());
     std::string err;
-    if (readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         const int inW = input.width, inH = input.height;
-        if (args.size() > 1 && ev::isObject(args[1])) {
-            // One read, one check, before the next read: isJsArray allocates.
+        if (ev::isObject(arg1P.get())) {
             bool hasPrompt = false;
             {
-                ev::Persistent pv(ev::getProperty(args[1], "points"));
+                ev::Persistent pv(ev::getProperty(arg1P.get(), "points"));
                 hasPrompt = isJsArray(pv.get());
             }
             if (!hasPrompt) {
-                ev::Persistent bv(ev::getProperty(args[1], "boxes"));
+                ev::Persistent bv(ev::getProperty(arg1P.get(), "boxes"));
                 hasPrompt = isJsArray(bv.get());
             }
             if (hasPrompt) {
@@ -357,11 +360,12 @@ Value runSamSegment(SamWrapper* w, std::span<const Value> args) {
                     })) {
                     return ev::throwError("Sam setImage failed: " + setErr);
                 }
-                std::span<const Value> promptArgs = args.subspan(1);
-                return samSegmentDirect(w, promptArgs);
+                const Value promptArg = arg1P.get();
+                return samSegmentDirect(w, std::span<const Value>(&promptArg, 1));
             }
         }
-        return samSegmentEverythingDirect(w, args);
+        const Value allArgs[2] = { arg0P.get(), arg1P.get() };
+        return samSegmentEverythingDirect(w, std::span<const Value>(allArgs, args.size() > 1 ? 2 : 1));
     }
     return samSegmentDirect(w, args);
 }

@@ -7,7 +7,9 @@
 
 #include "gpu_mir_ops.h"
 
+#include <climits>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <vector>
 
@@ -19,7 +21,13 @@ namespace {
 // round to the nearest multiple (round-half-to-even, matching Python round),
 // then floor at one `multiple` so a tiny image never collapses to zero.
 int constrain_to_multiple(double val, int multiple) {
-    int x = static_cast<int>(std::nearbyint(val / multiple)) * multiple;
+    if (!std::isfinite(val) || multiple <= 0)
+        throw std::runtime_error("dpt::preprocess: invalid target size or multiple");
+    const double units = std::nearbyint(val / multiple);
+    const double scaled = units * static_cast<double>(multiple);
+    if (!std::isfinite(scaled) || scaled > 65536.0)
+        throw std::runtime_error("dpt::preprocess: resized dimension exceeds limit");
+    int x = static_cast<int>(scaled);
     if (x < multiple) x = multiple;
     return x;
 }
@@ -28,6 +36,8 @@ int constrain_to_multiple(double val, int multiple) {
 
 void resize_output_size(int w, int h, int target, int multiple,
                         bool keep_aspect_ratio, int& out_w, int& out_h) {
+    if (w <= 0 || h <= 0 || target <= 0 || multiple <= 0)
+        throw std::runtime_error("dpt::resize_output_size: dimensions, target, and multiple must be positive");
     double scale_h = static_cast<double>(target) / static_cast<double>(h);
     double scale_w = static_cast<double>(target) / static_cast<double>(w);
 
@@ -53,21 +63,27 @@ PreprocessedImage preprocess(const uint8_t* rgb, int w, int h, int channels,
     if (target <= 0 || multiple <= 0)
         throw std::runtime_error("dpt::preprocess: target and multiple must be positive");
 
+    if (static_cast<int64_t>(w) * h > (1LL << 28))
+        throw std::runtime_error("dpt::preprocess: image dimensions too large");
+
     // 1. Compact to packed RGB (drop alpha; broadcast gray) so resize/normalize
     //    operate on exactly the 3 channels the model wants.
-    std::vector<uint8_t> rgb3(static_cast<size_t>(w) * h * 3);
-    for (int i = 0; i < w * h; ++i) {
-        const uint8_t* src = rgb + static_cast<size_t>(i) * channels;
+    const size_t total_px = static_cast<size_t>(w) * h;
+    std::vector<uint8_t> rgb3(total_px * 3);
+    for (size_t i = 0; i < total_px; ++i) {
+        const uint8_t* src = rgb + i * channels;
         uint8_t r, g, b;
         if (channels == 1) { r = g = b = src[0]; }
         else               { r = src[0]; g = src[1]; b = src[2]; }
-        rgb3[static_cast<size_t>(i) * 3 + 0] = r;
-        rgb3[static_cast<size_t>(i) * 3 + 1] = g;
-        rgb3[static_cast<size_t>(i) * 3 + 2] = b;
+        rgb3[i * 3 + 0] = r;
+        rgb3[i * 3 + 1] = g;
+        rgb3[i * 3 + 2] = b;
     }
 
     int new_w = 0, new_h = 0;
     resize_output_size(w, h, target, multiple, keep_aspect_ratio, new_w, new_h);
+    if (static_cast<int64_t>(new_w) * new_h > INT_MAX / 3)
+        throw std::runtime_error("dpt::preprocess: resized tensor overflows int");
 
     // 2. Bicubic resize (Catmull-Rom == PIL BICUBIC). Aspect ratio preserved;
     //    no padding.

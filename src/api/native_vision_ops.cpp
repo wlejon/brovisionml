@@ -234,7 +234,11 @@ static float computeIoU(const BoundingBox& a, const BoundingBox& b) {
 }
 
 static std::vector<BoundingBox> runNMS(std::vector<BoundingBox>& boxes, float iouThreshold, int maxDetections, bool perClass) {
+    if (maxDetections <= 0 || boxes.empty()) return {};
     std::sort(boxes.begin(), boxes.end(), [](const BoundingBox& a, const BoundingBox& b) {
+        const bool na = std::isnan(a.score), nb = std::isnan(b.score);
+        if (na != nb) return !na;
+        if (na) return false;
         return a.score > b.score;
     });
 
@@ -260,7 +264,7 @@ static std::vector<BoundingBox> runNMS(std::vector<BoundingBox>& boxes, float io
 
 // Turbo Colormap Approximation (Google Turbo)
 static void turboColormap(float x, uint8_t& r, uint8_t& g, uint8_t& b) {
-    x = std::clamp(x, 0.0f, 1.0f);
+    x = std::isfinite(x) ? std::clamp(x, 0.0f, 1.0f) : 0.0f;
     const float r_coeffs[5] = {0.13572138f, 4.61539260f, -42.66032258f, 132.13108234f, -152.94239396f};
     const float g_coeffs[5] = {0.09140261f, 2.19418839f, 4.84296658f, -14.18503333f, 4.27729857f};
     const float b_coeffs[5] = {0.10667330f, 12.64194608f, -60.58204836f, 110.36275817f, -89.90310912f};
@@ -280,7 +284,7 @@ static void turboColormap(float x, uint8_t& r, uint8_t& g, uint8_t& b) {
 
 // Viridis Colormap Approximation
 static void viridisColormap(float x, uint8_t& r, uint8_t& g, uint8_t& b) {
-    x = std::clamp(x, 0.0f, 1.0f);
+    x = std::isfinite(x) ? std::clamp(x, 0.0f, 1.0f) : 0.0f;
     float rf = std::clamp(0.267f + x * (0.004f + x * (2.82f - x * 2.09f)), 0.0f, 1.0f);
     float gf = std::clamp(0.003f + x * (1.404f - x * (0.41f - x * 0.0f)), 0.0f, 1.0f);
     float bf = std::clamp(0.329f + x * (1.428f - x * (2.95f - x * 1.55f)), 0.0f, 1.0f);
@@ -325,23 +329,22 @@ static Value js_decodeBoxes(Value, std::span<const Value> args) {
     bool doNms = true;
     bool transposed = false; // YOLOv8 [4+C, N] vs [N, 4+C]
 
-    // Options first: every getProperty may allocate, and the predictions are
-    // a raw pointer into the moving heap that must be taken after the last
-    // allocating call and consumed before the next one.
+    ev::Persistent arg0P(args[0]);
     if (args.size() > 1 && ev::isObject(args[1])) {
-        Value ncVal = ev::getProperty(args[1], "numClasses");
+        ev::Persistent optsP(args[1]);
+        Value ncVal = ev::getProperty(optsP.get(), "numClasses");
         if (ev::isNumber(ncVal)) {
             const double nc = ev::toDouble(ncVal);
             numClasses = (nc >= 1.0 && nc <= 1.0e6) ? static_cast<int>(nc) : 0;
         }
 
-        confThreshold = optFloat(args[1], "confThreshold", confThreshold);
-        iouThreshold = optFloat(args[1], "iouThreshold", iouThreshold);
+        confThreshold = optFloat(optsP.get(), "confThreshold", confThreshold);
+        iouThreshold = optFloat(optsP.get(), "iouThreshold", iouThreshold);
 
-        Value nmsVal = ev::getProperty(args[1], "nms");
+        Value nmsVal = ev::getProperty(optsP.get(), "nms");
         if (!ev::isUndefined(nmsVal)) doNms = ev::toBool(nmsVal);
 
-        Value trVal = ev::getProperty(args[1], "transposed");
+        Value trVal = ev::getProperty(optsP.get(), "transposed");
         if (!ev::isUndefined(trVal)) transposed = ev::toBool(trVal);
     }
 
@@ -352,7 +355,7 @@ static Value js_decodeBoxes(Value, std::span<const Value> args) {
 
     const float* preds = nullptr;
     size_t count = 0;
-    if (!readFloat32Array(args[0], preds, count) || !preds) {
+    if (!readFloat32Array(arg0P.get(), preds, count) || !preds) {
         return ev::throwTypeError("bro.vision.decodeBoxes: first argument must be a Float32Array");
     }
 
@@ -473,15 +476,16 @@ static Value js_nms(Value, std::span<const Value> args) {
     bool asTypedArray = false;
     bool returnIndices = false;
 
+    ev::Persistent inputRoot(args[0]);
     if (args.size() > 1 && ev::isObject(args[1])) {
-        // args[1] is a rooted slot, re-read for every property.
-        iouThreshold = optFloat(args[1], "iouThreshold", iouThreshold);
-        maxDetections = optInt(args[1], "maxDetections", maxDetections);
-        perClass = optBool(args[1], "perClass", perClass);
-        scoreThreshold = optFloat(args[1], "scoreThreshold", scoreThreshold);
-        optStride = optInt(args[1], "stride", optStride);
-        asTypedArray = optBool(args[1], "asTypedArray", asTypedArray);
-        returnIndices = optBool(args[1], "returnIndices", returnIndices);
+        ev::Persistent optsP(args[1]);
+        iouThreshold = optFloat(optsP.get(), "iouThreshold", iouThreshold);
+        maxDetections = optInt(optsP.get(), "maxDetections", maxDetections);
+        perClass = optBool(optsP.get(), "perClass", perClass);
+        scoreThreshold = optFloat(optsP.get(), "scoreThreshold", scoreThreshold);
+        optStride = optInt(optsP.get(), "stride", optStride);
+        asTypedArray = optBool(optsP.get(), "asTypedArray", asTypedArray);
+        returnIndices = optBool(optsP.get(), "returnIndices", returnIndices);
         // The flat-float readers step by `stride` floats per box (below 4 =
         // inferred from the length); a negative one would become a huge size_t.
         if (optStride < 0 || optStride > 4096) {
@@ -490,9 +494,6 @@ static Value js_nms(Value, std::span<const Value> args) {
     }
 
     std::vector<BoundingBox> boxes;
-    // args[0] is a rooted slot, but the object/array cases below read it
-    // across many allocating calls: go through a root, never a copy.
-    ev::Persistent inputRoot(args[0]);
     const Value input = inputRoot.get();   // current until the first allocation
 
     // Case 1: Direct TypedArray buffer view (Float32Array)
@@ -660,14 +661,14 @@ static Value js_rasterizeMask(Value, std::span<const Value> args) {
     int targetW = 0, targetH = 0;
     float threshold = 0.0f;
 
-    // args[1] is a rooted slot: read it afresh for every property, since each
-    // getProperty may move it.
+    ev::Persistent arg0P(args[0]);
     if (args.size() > 1 && ev::isObject(args[1])) {
-        srcW = optInt(args[1], "width", 0);
-        srcH = optInt(args[1], "height", 0);
-        targetW = optInt(args[1], "targetWidth", 0);
-        targetH = optInt(args[1], "targetHeight", 0);
-        threshold = optFloat(args[1], "threshold", 0.0f);
+        ev::Persistent optsP(args[1]);
+        srcW = optInt(optsP.get(), "width", 0);
+        srcH = optInt(optsP.get(), "height", 0);
+        targetW = optInt(optsP.get(), "targetWidth", 0);
+        targetH = optInt(optsP.get(), "targetHeight", 0);
+        threshold = optFloat(optsP.get(), "threshold", 0.0f);
     }
 
     if (targetW <= 0) targetW = srcW > 0 ? srcW : 512;
@@ -693,7 +694,7 @@ static Value js_rasterizeMask(Value, std::span<const Value> args) {
                                    " elements, width*height needs " + std::to_string(srcPixels));
     };
 
-    if (readFloat32Array(args[0], f32Data, count) && f32Data) {
+    if (readFloat32Array(arg0P.get(), f32Data, count) && f32Data) {
         if (count < srcPixels) return tooSmall(count);
         // Bilinear sample or nearest neighbor threshold
         for (int y = 0; y < targetH; ++y) {
@@ -706,7 +707,7 @@ static Value js_rasterizeMask(Value, std::span<const Value> args) {
                 outMask[static_cast<size_t>(y) * targetW + x] = (val > threshold) ? 255 : 0;
             }
         }
-    } else if (readUint8Array(args[0], u8Data, count) && u8Data) {
+    } else if (readUint8Array(arg0P.get(), u8Data, count) && u8Data) {
         if (count < srcPixels) return tooSmall(count);
         for (int y = 0; y < targetH; ++y) {
             int iy = std::clamp(y * srcH / targetH, 0, srcH - 1);
@@ -716,9 +717,9 @@ static Value js_rasterizeMask(Value, std::span<const Value> args) {
                 outMask[static_cast<size_t>(y) * targetW + x] = val ? 255 : 0;
             }
         }
-    } else if (isJsArray(args[0])) {
+    } else if (isJsArray(arg0P.get())) {
         // Polygon point list [{x, y}, ...]
-        ev::Persistent polyArr(args[0]);
+        ev::Persistent polyArr(arg0P.get());
         uint32_t polyLen = getJsArrayLength(polyArr.get());
         constexpr uint32_t kMaxPolyPoints = 1u << 20;
         if (polyLen > kMaxPolyPoints) {
@@ -777,22 +778,24 @@ static Value js_colorMap(Value, std::span<const Value> args) {
     float minVal = 0.0f, maxVal = 1.0f;
     bool autoRange = true;
 
+    ev::Persistent arg0P(args[0]);
     if (args.size() > 1 && ev::isObject(args[1])) {
-        width = optInt(args[1], "width", width);
-        height = optInt(args[1], "height", height);
+        ev::Persistent optsP(args[1]);
+        width = optInt(optsP.get(), "width", width);
+        height = optInt(optsP.get(), "height", height);
         {
-            Value mv = ev::getProperty(args[1], "map");
+            Value mv = ev::getProperty(optsP.get(), "map");
             if (ev::isString(mv)) mapType = ev::toUtf8(mv);
         }
         {
-            Value minv = ev::getProperty(args[1], "min");
+            Value minv = ev::getProperty(optsP.get(), "min");
             if (ev::isNumber(minv) && std::isfinite(ev::toDouble(minv))) {
                 minVal = static_cast<float>(ev::toDouble(minv));
                 autoRange = false;
             }
         }
         {
-            Value maxv = ev::getProperty(args[1], "max");
+            Value maxv = ev::getProperty(optsP.get(), "max");
             if (ev::isNumber(maxv) && std::isfinite(ev::toDouble(maxv))) {
                 maxVal = static_cast<float>(ev::toDouble(maxv));
                 autoRange = false;
@@ -811,19 +814,24 @@ static Value js_colorMap(Value, std::span<const Value> args) {
     const int32_t* i32Data = nullptr;
     size_t count = 0;
 
-    if (readFloat32Array(args[0], f32Data, count) && f32Data) {
+    if (readFloat32Array(arg0P.get(), f32Data, count) && f32Data) {
         if (autoRange && count > 0) {
             minVal = std::numeric_limits<float>::infinity();
             maxVal = -std::numeric_limits<float>::infinity();
             for (size_t i = 0; i < std::min(count, totalPixels); ++i) {
+                if (!std::isfinite(f32Data[i])) continue;
                 minVal = std::min(minVal, f32Data[i]);
                 maxVal = std::max(maxVal, f32Data[i]);
+            }
+            if (!std::isfinite(minVal) || !std::isfinite(maxVal)) {
+                minVal = 0.0f;
+                maxVal = 1.0f;
             }
         }
         float range = (maxVal > minVal) ? (maxVal - minVal) : 1.0f;
 
         for (size_t i = 0; i < std::min(count, totalPixels); ++i) {
-            float norm = (f32Data[i] - minVal) / range;
+            float norm = std::isfinite(f32Data[i]) ? ((f32Data[i] - minVal) / range) : 0.0f;
             uint8_t r = 0, g = 0, b = 0;
             if (mapType == "viridis") {
                 viridisColormap(norm, r, g, b);
@@ -838,7 +846,7 @@ static Value js_colorMap(Value, std::span<const Value> args) {
             rgba[i * 4 + 2] = b;
             rgba[i * 4 + 3] = 255;
         }
-    } else if (readInt32Array(args[0], i32Data, count) && i32Data) {
+    } else if (readInt32Array(arg0P.get(), i32Data, count) && i32Data) {
         for (size_t i = 0; i < std::min(count, totalPixels); ++i) {
             uint8_t r = 0, g = 0, b = 0;
             getPaletteColor(i32Data[i], r, g, b);
@@ -847,7 +855,7 @@ static Value js_colorMap(Value, std::span<const Value> args) {
             rgba[i * 4 + 2] = b;
             rgba[i * 4 + 3] = 255;
         }
-    } else if (readUint8Array(args[0], u8Data, count) && u8Data) {
+    } else if (readUint8Array(arg0P.get(), u8Data, count) && u8Data) {
         for (size_t i = 0; i < std::min(count, totalPixels); ++i) {
             uint8_t r = 0, g = 0, b = 0;
             if (mapType == "palette") {

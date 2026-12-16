@@ -551,7 +551,13 @@ PoseResult OpenposeDetector::decode_maps(const PafHeatmap& maps,
         std::vector<int> order(cands.size());
         for (std::size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
         std::stable_sort(order.begin(), order.end(),
-                         [&](int a, int b) { return cands[a].score > cands[b].score; });
+                         [&](int a, int b) {
+                             const float sa = cands[a].score, sb = cands[b].score;
+                             const bool na = std::isnan(sa), nb = std::isnan(sb);
+                             if (na != nb) return !na;
+                             if (na) return false;
+                             return sa > sb;
+                         });
         std::vector<Connection>& conn = connection_all[k];
         std::vector<bool> usedA(nA, false), usedB(nB, false);
         for (int oi : order) {

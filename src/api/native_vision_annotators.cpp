@@ -87,12 +87,14 @@ Value runHedDetect(HedWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Hed.detect: image argument required");
     }
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        !ev::isUndefined(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
 
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("Hed.detect: ") + err);
     }
     return callVisionOp("HED detect failed: ", [&]() -> Value {
@@ -127,12 +129,14 @@ Value runLineartDetect(LineartWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Lineart.detect: image argument required");
     }
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        !ev::isUndefined(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
 
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("Lineart.detect: ") + err);
     }
     return callVisionOp("Lineart detect failed: ", [&]() -> Value {
@@ -261,12 +265,14 @@ Value runSegformerDetect(SegformerWrapper* w, std::span<const Value> args) {
         return ev::throwTypeError("Segformer.detect: image argument required");
     }
 
+    ev::Persistent arg0P(args[0]);
+    ev::Persistent optsP(args.size() > 1 ? args[1] : ev::undefined());
     const VisionOutputMode outMode =
-        args.size() > 1 ? parseVisionOutputMode(args[1]) : VisionOutputMode::Host;
+        !ev::isUndefined(optsP.get()) ? parseVisionOutputMode(optsP.get()) : VisionOutputMode::Host;
 
     ImageInput input;
     std::string err;
-    if (!readImageOrTensorInput(args[0], input, nullptr, err)) {
+    if (!readImageOrTensorInput(arg0P.get(), input, nullptr, err)) {
         return ev::throwTypeError(std::string("Segformer.detect: ") + err);
     }
     std::vector<uint8_t> classes;
